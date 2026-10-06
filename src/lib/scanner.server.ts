@@ -476,7 +476,7 @@ async function testHttpsRedirect(ctx: Ctx): Promise<Finding> {
   const p = await probe(`http://${host}/`);
   const base = {
     test: "https_enforcement",
-    title: "Redirecionamento HTTP → HTTPS",
+    title: "Sem redirecionamento HTTP → HTTPS",
     category: "Transporte",
     severity: "high" as Severity,
     description: "Tráfego em texto claro deve ser redirecionado para HTTPS.",

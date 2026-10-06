@@ -8,3 +8,4 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+- Scanner engine lives in src/lib/scanner.server.ts and is called only via scanTarget in scanner.functions.ts, which returns a JSON string — free-form evidence objects are not type-serializable by server functions.
