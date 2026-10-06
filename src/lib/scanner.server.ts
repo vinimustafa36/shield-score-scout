@@ -90,7 +90,7 @@ export async function probe(
         response = await fetch(current, {
           method: init.method ?? "GET",
           headers: { "user-agent": UA, accept: "*/*", ...(init.headers ?? {}) },
-          body: init.body,
+          body: init.body ?? null,
           redirect: "manual",
           signal: controller.signal,
         });
