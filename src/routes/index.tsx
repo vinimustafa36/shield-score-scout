@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { ChevronDown, Radar, ShieldAlert, ShieldCheck, Loader2 } from "lucide-react";
+import { ChevronDown, Download, Radar, ShieldAlert, ShieldCheck, Loader2 } from "lucide-react";
 
 import { scanTarget } from "@/lib/scanner.functions";
+import { downloadReportTxt } from "@/lib/report-txt";
 import type { Finding, FindingStatus, ScanReport, Severity } from "@/lib/scanner-types";
 
 export const Route = createFileRoute("/")({
@@ -148,6 +149,12 @@ function Index() {
 
       {report && !report.error && (
         <section className="mt-12 space-y-8">
+          <button
+            onClick={() => downloadReportTxt(report)}
+            className="inline-flex items-center gap-2 rounded-md border border-primary/50 px-5 py-3 font-mono text-sm text-primary transition hover:bg-primary/10"
+          >
+            <Download className="h-4 w-4" /> Baixar relatório completo (.txt)
+          </button>
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-md border bg-card p-5 md:col-span-1">
               <div className="font-mono text-xs text-muted-foreground">SCORE</div>
