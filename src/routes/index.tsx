@@ -70,7 +70,7 @@ function Index() {
     setError(null);
     setReport(null);
     try {
-      const r = (await scan({ data: { target } })) as ScanReport;
+      const r = JSON.parse(await scan({ data: { target } })) as ScanReport;
       if (r.error) setError(r.error);
       setReport(r);
     } catch (err) {
