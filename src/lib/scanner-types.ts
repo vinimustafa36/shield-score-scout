@@ -10,6 +10,16 @@ export type FindingStatus =
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 
+/** Grupos do relatório (spec §25). */
+export type FindingGroup =
+  | "VULNERABILIDADES CONFIRMADAS"
+  | "ACHADOS PROVÁVEIS"
+  | "ACHADOS SUSPEITOS"
+  | "CONFIGURAÇÕES DE SEGURANÇA"
+  | "INFORMAÇÕES EXPOSTAS"
+  | "RECURSOS PROTEGIDOS"
+  | "TESTES NÃO REALIZADOS";
+
 export type Finding = {
   test: string;
   title: string;
@@ -21,6 +31,12 @@ export type Finding = {
   reproduction: string;
   recommendation: string;
   evidence: Record<string, unknown>;
+  /** Campos da spec §25 — opcionais para compatibilidade. */
+  url?: string;
+  method?: string;
+  authRequired?: boolean;
+  impact?: string;
+  reference?: string;
 };
 
 export type HttpSnapshot = {
@@ -42,6 +58,68 @@ export type HttpSnapshot = {
   elapsedMs: number;
 };
 
+export type TechHit = {
+  name: string;
+  category: string;
+  confidence: number;
+  evidence: string[];
+  version?: string | null;
+};
+
+export type AuthObservation = "public" | "auth-required" | "not-found" | "error" | "unknown";
+
+export type EndpointInfo = {
+  url: string;
+  path: string;
+  source: string;
+  status: number;
+  contentType: string;
+  bytes: number;
+  methodsAllowed: string[];
+  auth: AuthObservation;
+  corsAllowOrigin: string | null;
+  corsAllowCredentials: string | null;
+  corsReflectsOrigin: boolean;
+  dataHints: string[];
+  tested: boolean;
+};
+
+export type SecretHit = {
+  type: string;
+  masked: string;
+  location: string;
+  context: string;
+};
+
+export type PageInfo = {
+  url: string;
+  status: number;
+  title: string | null;
+  bytes: number;
+  contentType: string;
+};
+
+export type Coverage = {
+  pagesCrawled: number;
+  scriptsAnalyzed: number;
+  endpointsFound: number;
+  endpointsTested: number;
+  requestsMade: number;
+  requestBudget: number;
+  testsExecuted: number;
+  testsSkipped: number;
+  falsePositivesDiscarded: number;
+  coverageScore: number;
+  notes: string[];
+};
+
+export type Fingerprints = {
+  notFound: { status: number; bodyHash: string; bytes: number; isHtml: boolean } | null;
+  spaFallback: boolean;
+  loginFingerprint: string | null;
+  edgeChallenge: string | null;
+};
+
 export type ScanReport = {
   target: string;
   scannedAt: string;
@@ -54,4 +132,12 @@ export type ScanReport = {
   score: number;
   counts: Record<FindingStatus, number>;
   error?: string;
+  /** Novos blocos da plataforma. */
+  technologies: TechHit[];
+  pages: PageInfo[];
+  scripts: string[];
+  endpoints: EndpointInfo[];
+  secrets: SecretHit[];
+  coverage: Coverage;
+  fingerprints: Fingerprints;
 };
