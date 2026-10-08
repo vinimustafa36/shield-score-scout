@@ -1099,7 +1099,7 @@ export async function runScan(rawTarget: string): Promise<ScanReport> {
     if (bodyIsLogin) {
       item.status = "SUSPICIOUS";
       item.confidence = Math.min(item.confidence, 40);
-      (item.evidence as Record<string, unknown>).fp_reason = "corpo da raiz parece página de login";
+      item.evidence["fp_reason"] = "corpo da raiz parece página de login";
       fpDiscarded.n++;
     }
   }
