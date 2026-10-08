@@ -155,6 +155,7 @@ function Index() {
           >
             <Download className="h-4 w-4" /> Baixar relatório completo (.txt)
           </button>
+          <Surface report={report} />
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-md border bg-card p-5 md:col-span-1">
               <div className="font-mono text-xs text-muted-foreground">SCORE</div>
@@ -238,6 +239,76 @@ function Index() {
         </section>
       )}
     </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded border bg-background px-3 py-2">
+      <div className="text-lg font-semibold">{value}</div>
+      <div className="text-muted-foreground">{label}</div>
+    </div>
+  );
+}
+
+function Surface({ report }: { report: ScanReport }) {
+  const c = report.coverage;
+  if (!c) return null;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-md border bg-card p-5">
+          <div className="font-mono text-xs text-muted-foreground">COVERAGE SCORE</div>
+          <div className="text-5xl font-bold text-primary">{c.coverageScore}</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Independente do score de segurança: indica quanto do site foi efetivamente examinado.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 rounded-md border bg-card p-5 font-mono text-xs">
+          <Stat label="páginas" value={c.pagesCrawled} />
+          <Stat label="scripts" value={c.scriptsAnalyzed} />
+          <Stat label="endpoints" value={c.endpointsFound} />
+          <Stat label="APIs testadas" value={c.endpointsTested} />
+          <Stat label="requisições" value={`${c.requestsMade}/${c.requestBudget}`} />
+          <Stat label="FP descartados" value={c.falsePositivesDiscarded} />
+        </div>
+      </div>
+      {report.technologies.length > 0 && (
+        <div className="rounded-md border bg-card p-5">
+          <h2 className="mb-3 font-mono text-sm text-primary">// tecnologias detectadas</h2>
+          <div className="flex flex-wrap gap-2 font-mono text-xs">
+            {report.technologies.map((t) => (
+              <span key={t.name} title={t.evidence.join("\n")} className="rounded border bg-muted px-2 py-1">
+                {t.name}
+                {t.version ? ` ${t.version}` : ""} · {t.confidence}%
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {report.endpoints.length > 0 && (
+        <div className="overflow-auto rounded-md border bg-card p-5">
+          <h2 className="mb-3 font-mono text-sm text-primary">// APIs testadas</h2>
+          <table className="w-full font-mono text-xs">
+            <tbody>
+              {report.endpoints.map((e) => (
+                <tr key={e.url} className="border-t">
+                  <td className="py-1 pr-3">{e.path}</td>
+                  <td className="pr-3">{e.status}</td>
+                  <td className="pr-3">{e.auth}</td>
+                  <td className="pr-3">{e.corsReflectsOrigin ? "CORS reflete" : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <ul className="list-disc pl-5 text-xs text-muted-foreground">
+        {c.notes.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
