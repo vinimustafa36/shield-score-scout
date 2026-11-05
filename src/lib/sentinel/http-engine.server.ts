@@ -2,7 +2,7 @@ import type { HttpDocument, HttpMethod, ScanConfig } from './types';
 import { assertPublicUrl, validatePublicDns } from './scope';
 
 const UA = 'SentinelaSecScanner/3.0 (+authorized security assessment)';
-export type RequestInitSafe = { method?: HttpMethod; headers?: Record<string, string>; body?: string; safePost?: boolean; cache?: boolean; allowExternalRedirect?: boolean };
+export type RequestInitSafe = { method?: HttpMethod; headers?: Record<string, string>; body?: string; safePost?: boolean; cache?: boolean; allowExternalRedirect?: boolean; followRedirects?: boolean };
 export type EngineStats = { requests: number; cacheHits: number; deduped: number; retries: number; blocked: number; budgetExhausted: boolean; timeouts: number };
 
 export async function sha256(text: string): Promise<string> {
@@ -23,7 +23,7 @@ class CookieJar {
   update(setCookies: string[]) { for (const c of setCookies) { const [pair = ''] = c.split(';'); const i = pair.indexOf('='); if (i > 0) this.cookies.set(pair.slice(0, i).trim(), pair.slice(i + 1)); } }
   header(): string | null { return this.cookies.size ? [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') : null; }
 }
-async function readBounded(res: Response, limit: number): Promise<{ text: string; truncated: boolean }> {
+async function readBounded(res: Response, limit: number, encoding = 'utf-8'): Promise<{ text: string; truncated: boolean }> {
   if (!res.body) return { text: '', truncated: false };
   const reader = res.body.getReader(); const chunks: Uint8Array[] = []; let n = 0, truncated = false;
   for (;;) {
@@ -32,7 +32,7 @@ async function readBounded(res: Response, limit: number): Promise<{ text: string
     chunks.push(value); n += value.length;
   }
   const all = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0)); let off = 0; for (const c of chunks) { all.set(c, off); off += c.length; }
-  return { text: new TextDecoder().decode(all), truncated };
+  return { text: new TextDecoder(encoding).decode(all), truncated };
 }
 function emptyDoc(url: string, final: string, chain: HttpDocument['redirectChain'], started: number, error: string): HttpDocument {
   return { requestedUrl: url, finalUrl: final, status: 0, redirectChain: chain, headers: {}, contentType: '', contentLength: null, receivedBytes: 0, cookies: [], server: null, technology: [], bodyHash: '', bodyPreview: '', htmlTitle: null, isLoginPage: false, elapsedMs: Date.now() - started, body: '', ok: false, truncated: false, networkError: error };
@@ -40,10 +40,12 @@ function emptyDoc(url: string, final: string, chain: HttpDocument['redirectChain
 export class HttpEngine {
   stats: EngineStats = { requests: 0, cacheHits: 0, deduped: 0, retries: 0, blocked: 0, budgetExhausted: false, timeouts: 0 };
   private jar = new CookieJar(); private cache = new Map<string, HttpDocument>(); private inflight = new Map<string, Promise<HttpDocument>>();
-  private active = 0; private waiters: (() => void)[] = []; private nextAt = 0; private dnsChecked = new Set<string>(); private deadline: number;
+  cap: number | null = null; private active = 0; private waiters: (() => void)[] = []; private nextAt = 0; private dnsChecked = new Set<string>(); private deadline: number;
   constructor(readonly config: ScanConfig, private fetcher: typeof fetch = fetch) { this.deadline = Date.now() + config.maxDurationMs; }
-  canAfford(n = 1) { return this.stats.requests + n <= this.config.requestBudget && Date.now() < this.deadline; }
-  remaining() { return Math.max(0, this.config.requestBudget - this.stats.requests); }
+  canAfford(n = 1) { const lim = this.cap === null ? this.config.requestBudget : Math.min(this.cap, this.config.requestBudget); return this.stats.requests + n <= lim && Date.now() < this.deadline; }
+  /** Limits how many requests a phase may spend so later phases keep a reserve. */
+  async capped<T>(max: number, fn: () => Promise<T>): Promise<T> { const prev = this.cap; this.cap = Math.min(this.stats.requests + max, prev ?? Infinity); try { return await fn(); } finally { this.cap = prev; } }
+  remaining() { const lim = this.cap === null ? this.config.requestBudget : Math.min(this.cap, this.config.requestBudget); return Math.max(0, lim - this.stats.requests); }
   private async slot<T>(fn: () => Promise<T>): Promise<T> {
     while (this.active >= this.config.concurrency) await new Promise<void>(r => this.waiters.push(r));
     this.active++;
@@ -68,7 +70,7 @@ export class HttpEngine {
         for (let hop = 0; hop <= 5; hop++) {
           const u = assertPublicUrl(current); origin ||= u.origin;
           if (!this.dnsChecked.has(u.hostname)) { await validatePublicDns(u.hostname, this.fetcher); this.dnsChecked.add(u.hostname); }
-          if (this.stats.requests >= this.config.requestBudget) { this.stats.budgetExhausted = true; return emptyDoc(url, current, chain, started, 'orçamento esgotado'); }
+          if (!this.canAfford()) { this.stats.budgetExhausted = true; return emptyDoc(url, current, chain, started, 'orçamento esgotado'); }
           this.stats.requests++;
           const headers: Record<string, string> = { 'user-agent': UA, accept: '*/*', ...(init.headers ?? {}) };
           const cookie = u.origin === origin ? this.jar.header() : null; if (cookie) headers.cookie = cookie;
@@ -76,7 +78,7 @@ export class HttpEngine {
           const sc = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
           if (u.origin === origin) this.jar.update(sc);
           const loc = res.headers.get('location');
-          if (res.status >= 300 && res.status < 400 && loc && hop < 5) {
+          if (res.status >= 300 && res.status < 400 && loc && hop < 5 && init.followRedirects !== false) {
             const next = new URL(loc, current).toString(); chain.push({ status: res.status, location: loc });
             if (!init.allowExternalRedirect && new URL(next).origin !== origin && new URL(next).hostname.replace(/^www\./, '') !== u.hostname.replace(/^www\./, '')) { return await this.finish(res, url, current, chain, started, sc, method === 'HEAD'); }
             current = next; await res.body?.cancel(); continue;
@@ -86,7 +88,7 @@ export class HttpEngine {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         if (/timeout|aborted/i.test(msg)) this.stats.timeouts++;
-        if (attempt === 0 && method !== 'POST' && this.stats.requests < this.config.requestBudget && !/bloquead|reservad|privad|permitid|DNS/i.test(msg)) { this.stats.retries++; await new Promise(r => setTimeout(r, 250)); continue; }
+        if (attempt === 0 && method !== 'POST' && this.canAfford() && !/bloquead|reservad|privad|permitid|DNS/i.test(msg)) { this.stats.retries++; await new Promise(r => setTimeout(r, 250)); continue; }
         return emptyDoc(url, current, chain, started, msg);
       }
     }
@@ -95,8 +97,8 @@ export class HttpEngine {
   private async finish(res: Response, url: string, finalUrl: string, chain: HttpDocument['redirectChain'], started: number, cookies: string[], head: boolean): Promise<HttpDocument> {
     const headers: Record<string, string> = {}; res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
     const ct = headers['content-type'] ?? ''; const binary = /image|font|video|audio|zip|octet-stream|pdf/i.test(ct) && !/json|xml|text/i.test(ct);
-    const { text, truncated } = head || binary ? { text: '', truncated: false } : await readBounded(res, this.config.maxBodyBytes);
-    if (head || binary) await res.body?.cancel();
+    const { text, truncated } = head ? { text: '', truncated: false } : binary ? await readBounded(res, 2048, 'latin1') : await readBounded(res, this.config.maxBodyBytes);
+    if (head) await res.body?.cancel();
     const title = text.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1]?.trim() ?? null;
     return { requestedUrl: url, finalUrl, status: res.status, redirectChain: chain, headers, contentType: ct, contentLength: headers['content-length'] ? Number(headers['content-length']) : null, receivedBytes: text.length, cookies, server: headers.server ?? null, technology: [], bodyHash: await sha256(text), bodyPreview: text.slice(0, 300), htmlTitle: title, isLoginPage: detectLoginPage(finalUrl, text, ct), elapsedMs: Date.now() - started, body: text, ok: true, truncated };
   }
