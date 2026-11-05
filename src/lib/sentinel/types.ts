@@ -15,7 +15,7 @@ export function makeConfig(input: ScanOptions = {}): ScanConfig {
   const engines = Object.fromEntries(ENGINE_IDS.map(id => [id, id !== 'BrowserAdapter'])) as Record<EngineId, boolean>;
   Object.assign(engines, input.engines);
   engines.BrowserAdapter = false;
-  return { engines, requestBudget: Math.max(20, Math.min(input.requestBudget ?? 120, 180)), maxPages: Math.max(1, Math.min(input.maxPages ?? 24, 40)), maxScripts: Math.max(1, Math.min(input.maxScripts ?? 24, 40)), maxDepth: Math.max(1, Math.min(input.maxDepth ?? 4, 6)), concurrency: 3, timeoutMs: 6500, intervalMs: 150, maxBodyBytes: 384000, maxDurationMs: 85000, enableTestAccounts: false };
+  return { engines, requestBudget: Math.max(20, Math.min(input.requestBudget ?? 160, 220)), maxPages: Math.max(1, Math.min(input.maxPages ?? 24, 40)), maxScripts: Math.max(1, Math.min(input.maxScripts ?? 24, 40)), maxDepth: Math.max(1, Math.min(input.maxDepth ?? 4, 6)), concurrency: 3, timeoutMs: 6500, intervalMs: 150, maxBodyBytes: 384000, maxDurationMs: 85000, enableTestAccounts: false };
 }
 export type Profile = { root: HttpDocument; misses: HttpDocument[]; login: HttpDocument | null; spa: boolean };
 export type CrawlResult = { documents: HttpDocument[]; scripts: Map<string,string | null>; inlineScripts: {url:string;body:string}[]; references: DiscoveryReference[]; related: HttpDocument[]; duplicates: number; truncated: boolean };
