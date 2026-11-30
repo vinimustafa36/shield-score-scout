@@ -3,7 +3,7 @@ export function assertPublicUrl(value:string):URL {
  const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,'').replace(/\.$/,'');
  if(!['http:','https:'].includes(u.protocol)||u.username||u.password) throw new Error('Somente HTTP/HTTPS público, sem credenciais na URL.');
  if(u.port && !['80','443'].includes(u.port)) throw new Error('Somente portas HTTP/HTTPS padrão.');
- if(host==='localhost'||!host.includes('.')||/\.(?:localhost|local|internal|test|invalid)$/.test(host)) throw new Error('Endereços locais e reservados não são permitidos.');
+ if(host==='localhost'||!host.includes('.')||/\.(?:localhost|local|internal|test|invalid|example|onion)$/.test(host)) throw new Error('Endereços locais e reservados não são permitidos.');
  if(host.includes(':')) throw new Error('Endereços IPv6 literais não são aceitos. Use um domínio público.');
  if(/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
  const [a=0,b=0]=host.split('.').map(Number);
@@ -22,7 +22,7 @@ export async function validatePublicDns(host:string,fetcher:typeof fetch=fetch):
  let found=false;
  for(const result of results) for(const a of result.Answer??[]) {
  if(a.type===1){assertPublicUrl(`https://${a.data}`);found=true;}
- if(a.type===28){const ip=a.data.toLowerCase();if(/^(?:fc|fd|fe[89ab]|ff|::|2001:db8)/.test(ip))throw new Error('DNS aponta para rede reservada.');found=true;}
+ if(a.type===28){const ip=a.data.toLowerCase();if(!/^[23][0-9a-f]{3}:/.test(ip)||/^(?:2001:db8|2001:0:|2002:)/.test(ip))throw new Error('DNS aponta para rede reservada.');found=true;}
  }
  if(!found) throw new Error('O alvo não possui endereço público validável.');
 }

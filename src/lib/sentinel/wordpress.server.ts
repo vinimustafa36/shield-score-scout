@@ -30,7 +30,7 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
   const corpus = htmlBodies.join('\n') + '\n' + scriptUrls.join('\n');
   const found = (kind: 'plugins' | 'themes') => {
     const m = new Map<string, string | null>();
-    for (const x of corpus.matchAll(new RegExp(`/wp-content/${kind}/([a-z0-9_\\-]+)/[^"'\\s)]*?(?:\\?ver=([\\d.]+))?(?=["'\\s)]|$)`, 'gi'))) { if (!m.has(x[1]!) || (!m.get(x[1]!) && x[2])) m.set(x[1]!, x[2] ?? m.get(x[1]!) ?? null); }
+    for (const x of corpus.matchAll(new RegExp(`/wp-content/${kind}/([a-z0-9_\\-]+)/[^"'\\s)]*?(?:\\?ver=([\\d.]+))?(?=["'\\s)]|$)`, 'gi'))) { if (!m.has((x[1] ?? "")) || (!m.get((x[1] ?? "")) && x[2])) m.set((x[1] ?? ""), x[2] ?? m.get((x[1] ?? "")) ?? null); }
     return m;
   };
   const plugins = found('plugins'), themes = found('themes');
@@ -53,7 +53,7 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
         for (const m of methods.slice(0, 4)) refs.push({ url, method: m, source: 'wordpress:rest-index', kind: classifyEndpoint(url), parameters: args, fields: [], expectedHeaders: [], dynamic: /\{/.test(path), external: false });
       }
       findings.push(validate({ test: 'wp_rest_api', title: `WordPress REST API pública (${j.namespaces.length} namespaces, ${Object.keys(j.routes ?? {}).length} rotas)`, category: 'WordPress', severity: 'info', description: 'Índice REST lista namespaces e rotas; usado para alimentar o inventário e identificar plugins.', reproduction: `GET ${origin}/wp-json/`, recommendation: 'Restrinja rotas não utilizadas; a REST pública é normal em WordPress.', url: origin + '/wp-json/', method: 'GET', authRequired: false, discovery: 'link rel=api.w.org / rota padrão', testDescription: 'GET + JSON com namespaces', signals: [{ name: 'índice REST válido', weight: 90, observed: true, strong: true }], responseKind: cl.kind, reproduced: true, extra: { namespaces: j.namespaces.slice(0, 30) } }).finding);
-      for (const ns of j.namespaces as string[]) { const slug = ns.split('/')[0]!; if (!/^(?:wp|oembed|wp-site-health|wp-block-editor|wp-abilities|)$/.test(slug) && !plugins.has(slug)) plugins.set(slug, null); }
+      for (const ns of j.namespaces as string[]) { const slug = (ns.split('/')[0] ?? ''); if (!/^(?:wp|oembed|wp-site-health|wp-block-editor|wp-abilities|)$/.test(slug) && !plugins.has(slug)) plugins.set(slug, null); }
     }
     const users = await get('/wp-json/wp/v2/users?per_page=3');
     const ucl = classify(users, profile, '/wp-json/wp/v2/users'); let uj: any; try { uj = JSON.parse(users.body); } catch { uj = undefined; }

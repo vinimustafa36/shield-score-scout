@@ -25,7 +25,7 @@ const xss: SecurityModule = {
     const findings: Finding[] = []; let fps = 0;
     for (const p of ctx.points.slice(0, 5)) {
       if (!ctx.http.canAfford(4)) break;
-      const bl = await stableBaseline(ctx, withParam(p.url, p.param, p.value)); if (!bl || !isHtml(bl.a)) continue;
+      const bl = await stableBaseline(ctx, withParam(p.url, p.param, p.value)); if (!bl || !bl.stable || !isHtml(bl.a)) continue;
       const m = `snt${rid()}`; const payload = `${m}"'<${m}x>`;
       const d = await ctx.http.request(withParam(p.url, p.param, payload)); if (!d.ok) continue;
       const kind = kindOf(d, ctx, p.url); const html = isHtml(d);
@@ -46,7 +46,7 @@ const xss: SecurityModule = {
           { name: 'contexto executável (texto/tag/atributo com aspas)', weight: 25, observed: executable },
           { name: 'reprodução com marcador distinto', weight: 20, observed: again },
           { name: 'sem CSP restritiva', weight: 5, observed: !hasCsp },
-        ], responseKind: kind, reproduced: again, maxState: hasCsp ? 'LIKELY' : undefined,
+        ], responseKind: kind, reproduced: again, maxState: 'LIKELY',
       });
       if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); else if (idx >= 0 && !raw) fps++;
     }
@@ -87,7 +87,7 @@ const sqli: SecurityModule = {
           { name: 'aspa balanceada sem erro', weight: 15, observed: Boolean(err) && !errInBal },
           { name: 'diferença booleana consistente', weight: 30, observed: boolDiff },
           { name: 'reproduzido', weight: 15, observed: reproduced },
-        ], responseKind: kind, reproduced, maxState: err ? undefined : 'LIKELY',
+        ], responseKind: kind, reproduced, maxState: 'LIKELY',
       });
       if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); if (v.falsePositive) fps++;
     }
@@ -113,7 +113,7 @@ const nosqli: SecurityModule = {
       const rep = diff || sig ? (await ctx.http.request(`${u.toString()}${u.search ? '&' : '?'}${encodeURIComponent(p.param)}%5B%24ne%5D=${rid()}`, { cache: false })) : null;
       const reproduced = rep ? (sig ? SIG.test(rep.body) : similarity(rep.body, ne.body) > 0.93 && rep.status === ne.status) : false;
       const v = validate({ test: `nosqli_${p.param}_${new URL(p.url).pathname}`, title: `Possível NoSQL injection no parâmetro "${p.param}"`, category: 'NoSQLi', severity: 'high', description: 'Operadores de consulta ($ne/$gt) enviados como valor do parâmetro; apenas leitura, sem payload que altere dados.', reproduction: `GET ${p.url}?${p.param}[$ne]=x`, recommendation: 'Valide tipos de entrada, rejeite objetos em parâmetros escalares e sanitize operadores ($).', url: p.url, method: 'GET', discovery: `Parâmetro descoberto via ${p.source}`, testDescription: 'Operadores NoSQL inofensivos em query string vs baseline duplo', baseline: snap(bl.a), variant: { ne: snap(ne), gt: snap(gt) }, comparison: { baseline_estavel: bl.stable, assinatura_driver: sig },
-        signals: [{ name: 'erro de driver NoSQL', weight: 60, observed: sig && !sigBase, strong: sig && !sigBase && reproduced }, { name: 'resposta diferente com operador', weight: 25, observed: diff }, { name: 'reproduzido', weight: 15, observed: reproduced }], responseKind: kindOf(ne, ctx, p.url), reproduced, maxState: sig ? undefined : 'SUSPICIOUS' });
+        signals: [{ name: 'erro de driver NoSQL', weight: 60, observed: sig && !sigBase, strong: sig && !sigBase && reproduced }, { name: 'resposta diferente com operador', weight: 25, observed: diff }, { name: 'reproduzido', weight: 15, observed: reproduced }], responseKind: kindOf(ne, ctx, p.url), reproduced, maxState: 'SUSPICIOUS' });
       if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); if (v.falsePositive) fps++;
     }
     return { findings, falsePositives: fps };
@@ -151,7 +151,7 @@ const ldapi: SecurityModule = {
       if (!ctx.http.canAfford(3)) break;
       const bl = await ctx.http.request(withParam(p.url, p.param, p.value)); const bad = await ctx.http.request(withParam(p.url, p.param, `${p.value})(`)); const ok2 = await ctx.http.request(withParam(p.url, p.param, `${p.value}\\29\\28`)); if (!bl.ok || !bad.ok) continue;
       const sig = SIG.test(bad.body) && !SIG.test(bl.body); const bal = SIG.test(ok2.body);
-      const v = validate({ test: `ldapi_${p.param}_${new URL(p.url).pathname}`, title: `Possível LDAP injection no parâmetro "${p.param}"`, category: 'LDAP', severity: 'high', description: 'Filtro LDAP malformado provocou erro específico de LDAP; apenas detecção de erro, sem bind ou enumeração.', reproduction: `GET ${p.url}?${p.param}=${p.value})(`, recommendation: 'Escape caracteres especiais de filtro LDAP e use bind parametrizado.', url: p.url, method: 'GET', discovery: `Parâmetro descoberto via ${p.source}`, testDescription: 'Caractere de filtro não balanceado vs escapado vs baseline', baseline: snap(bl), variant: snap(bad), signals: [{ name: 'assinatura LDAP no erro', weight: 70, observed: sig, strong: sig && !bal }, { name: 'versão escapada sem erro', weight: 20, observed: sig && !bal }], responseKind: kindOf(bad, ctx, p.url), reproduced: sig });
+      const v = validate({ test: `ldapi_${p.param}_${new URL(p.url).pathname}`, title: `Possível LDAP injection no parâmetro "${p.param}"`, category: 'LDAP', severity: 'high', description: 'Filtro LDAP malformado provocou erro específico de LDAP; apenas detecção de erro, sem bind ou enumeração.', reproduction: `GET ${p.url}?${p.param}=${p.value})(`, recommendation: 'Escape caracteres especiais de filtro LDAP e use bind parametrizado.', url: p.url, method: 'GET', discovery: `Parâmetro descoberto via ${p.source}`, testDescription: 'Caractere de filtro não balanceado vs escapado vs baseline', baseline: snap(bl), variant: snap(bad), signals: [{ name: 'assinatura LDAP no erro', weight: 70, observed: sig, strong: sig && !bal }, { name: 'versão escapada sem erro', weight: 20, observed: sig && !bal }], responseKind: kindOf(bad, ctx, p.url), reproduced: false, maxState:'LIKELY' });
       if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding);
     }
     return { findings };

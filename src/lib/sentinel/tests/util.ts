@@ -15,7 +15,7 @@ export function withRawParam(url: string, param: string, rawValue: string): stri
 export function collectPoints(ctx: Pick<SecurityContext, 'crawl' | 'endpoints' | 'origin'>, max = 10): InjectionPoint[] {
   const out = new Map<string, InjectionPoint>(); const origin = ctx.origin;
   const add = (url: string, param: string, value: string, source: string, kind: string) => {
-    try { const u = new URL(url); if (u.origin !== origin || /^(?:_|utm_|fbclid|gclid|nonce|csrf|token|_wpnonce)/i.test(param) || /\.(?:js|css|png|jpe?g|svg|woff2?)$/i.test(u.pathname)) return; u.search = ''; const key = `${u.pathname}?${param}`; if (!out.has(key)) out.set(key, { url: u.toString(), param, value: value || '1', source, kind }); } catch { /* ignore */ }
+    try { const u = new URL(url); if (u.origin !== origin || /^(?:_|utm_|fbclid|gclid|nonce|csrf|token|_wpnonce)/i.test(param) || /\.(?:js|css|png|jpe?g|svg|woff2?)$/i.test(u.pathname)) return; const key = `${u.pathname}?${param}`; if (!out.has(key)) out.set(key, { url: u.toString(), param, value: value || '1', source, kind }); } catch { /* ignore */ }
   };
   for (const d of ctx.crawl.documents) { try { const u = new URL(d.finalUrl); for (const [k, v] of u.searchParams) add(d.finalUrl, k, v, 'página rastreada', 'query'); } catch { /* ignore */ } }
   for (const l of ctx.crawl.sitemapUrls) { try { const u = new URL(l); for (const [k, v] of u.searchParams) add(l, k, v, 'sitemap', 'query'); } catch { /* ignore */ } }
@@ -32,7 +32,7 @@ export async function stableBaseline(ctx: Ctx, url: string): Promise<{ a: HttpDo
 }
 export function snap(d: HttpDocument) { return { status: d.status, bytes: d.receivedBytes, hash: d.bodyHash, content_type: d.contentType, title: d.htmlTitle, elapsed_ms: d.elapsedMs }; }
 export function kindOf(d: HttpDocument, ctx: Ctx, url: string) { return classify(d, ctx.profile, new URL(url).pathname).kind; }
-export function ok(f: Finding | null | undefined): f is Finding { return Boolean(f) && f!.status !== 'NOT_VULNERABLE'; }
+export function ok(f: Finding | null | undefined): f is Finding { return f !== null && f !== undefined && f.status !== 'NOT_VULNERABLE'; }
 export const SQL_ERRORS: { db: string; re: RegExp }[] = [
   { db: 'MySQL/MariaDB', re: /You have an error in your SQL syntax|check the manual that corresponds to your (?:MySQL|MariaDB)|mysqli?_(?:query|fetch)|SQLSTATE\[(?:42000|HY000)\]/i },
   { db: 'PostgreSQL', re: /PG::SyntaxError|unterminated quoted string at or near|syntax error at or near|pg_query\(\)|org\.postgresql\.util\.PSQLException/i },

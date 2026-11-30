@@ -39,12 +39,12 @@ export function detectTechnologies(root: HttpDocument, extra: { scripts: string[
   const blob = root.body + '\n' + extra.code.join('\n').slice(0, 600000); const assets = extra.scripts.join('\n'); const cookies = [...root.cookies, ...extra.cookies].join(' ');
   for (const s of SIGS) {
     const ev: string[] = [];
-    for (const [k, re] of Object.entries(s.headers ?? {})) if (h[k] && re.test(h[k]!)) ev.push(`cabeçalho ${k}`);
+    for (const [k, re] of Object.entries(s.headers ?? {})) if (h[k] && re.test((h[k] ?? ""))) ev.push(`cabeçalho ${k}`);
     for (const re of s.body ?? []) if (re.test(blob)) ev.push(`conteúdo ~ ${re.source.slice(0, 36)}`);
     for (const re of s.cookies ?? []) if (re.test(cookies)) ev.push(`cookie ~ ${re.source.slice(0, 24)}`);
     for (const re of s.assets ?? []) if (re.test(assets)) ev.push(`asset ~ ${re.source.slice(0, 30)}`);
     if (ev.length) hits.set(s.name, { name: s.name, category: s.category, confidence: Math.min(99, 35 + ev.length * 22), evidence: [...new Set(ev)].slice(0, 6), version: s.version?.(h, root.body, assets) ?? null });
   }
-  for (const g of extra.generators) { const wp = g.match(/WordPress\s+([\d.]+)/i); if (wp) { const x = hits.get('WordPress'); if (x) { x.version = wp[1]!; x.confidence = Math.max(x.confidence, 95); } } }
+  for (const g of extra.generators) { const wp = g.match(/WordPress\s+([\d.]+)/i); if (wp) { const x = hits.get('WordPress'); if (x) { x.version = (wp[1] ?? ""); x.confidence = Math.max(x.confidence, 95); } } }
   return [...hits.values()].sort((a, b) => b.confidence - a.confidence);
 }

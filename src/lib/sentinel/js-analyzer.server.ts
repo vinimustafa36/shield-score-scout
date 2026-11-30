@@ -103,26 +103,26 @@ export async function analyzeJs(url: string, code: string, budget = new AstBudge
 
   // Regex complements: strings that look like routes (works for truncated/minified code too).
   for (const m of code.matchAll(/(["'`])((?:https?:\/\/|wss?:\/\/)[^"'`\s<>\\]{6,240}|\/[A-Za-z0-9_\-/.{}:$?=&%\[\]]{2,200})\1/g)) {
-    const v = m[2]!; const isAbs = /^(?:https?|wss?):/i.test(v);
+    const v = (m[2] ?? ""); const isAbs = /^(?:https?|wss?):/i.test(v);
     if (isAbs) { if (/\/(?:api|graphql|rest|v\d+|auth|oauth|trpc|rpc|webhook|ws|socket)\b/i.test(v) || /^wss?:/i.test(v)) add(v, { source: 'js:string', method: 'GET' }); if (/^wss?:/i.test(v)) websockets.add(v); }
     else if (ROUTE_LIKE.test(v)) add(v, { source: 'js:string' });
   }
   // API-ish relative strings without leading slash after a base URL variable are handled by AST concat; also capture route tables.
-  for (const m of code.matchAll(/\bpath\s*:\s*(["'])(\/[\w\-/:.*\[\]]{1,120})\1/g)) add(m[2]!, { source: 'js:route-table', kind: 'route' });
-  for (const m of code.matchAll(/\b(?:href|to|route|url|endpoint|action)\s*:\s*(["'`])(\/[\w\-/.{}:?=&]{2,160})\1/g)) if (!STATIC_EXT.test(m[2]!)) add(m[2]!, { source: 'js:route-config' });
+  for (const m of code.matchAll(/\bpath\s*:\s*(["'])(\/[\w\-/:.*\[\]]{1,120})\1/g)) add((m[2] ?? ""), { source: 'js:route-table', kind: 'route' });
+  for (const m of code.matchAll(/\b(?:href|to|route|url|endpoint|action)\s*:\s*(["'`])(\/[\w\-/.{}:?=&]{2,160})\1/g)) if (!STATIC_EXT.test((m[2] ?? ""))) add((m[2] ?? ""), { source: 'js:route-config' });
 
   // GraphQL operations
   for (const m of code.matchAll(/\b(query|mutation|subscription)\s+([A-Za-z_]\w*)?\s*(?:\([^)]*\))?\s*\{([^`"']{5,800}?)\}\s*(?:["'`]|\})/g)) {
-    const fields = [...m[3]!.matchAll(/\b([a-zA-Z_]\w*)\b(?=\s*[({\n,}]|\s+[a-zA-Z_])/g)].map(x => x[1]!).filter(x => !['on', 'fragment'].includes(x)).slice(0, 25);
-    gql.push({ type: m[1]!, name: m[2] ?? '(anônima)', fields: [...new Set(fields)] });
+    const fields = [...(m[3] ?? "").matchAll(/\b([a-zA-Z_]\w*)\b(?=\s*[({\n,}]|\s+[a-zA-Z_])/g)].map(x => (x[1] ?? "")).filter(x => !['on', 'fragment'].includes(x)).slice(0, 25);
+    gql.push({ type: (m[1] ?? ""), name: m[2] ?? '(anônima)', fields: [...new Set(fields)] });
     if (gql.length > 40) break;
   }
-  if (gql.length && ![...refs.values()].some(r => r.kind === 'graphql')) add('/graphql', { source: 'js:graphql-operation', kind: 'graphql', method: 'POST' });
+  // A GraphQL operation is not evidence of the endpoint location; never invent /graphql.
 
   // Lazy chunks / manifests
-  for (const m of code.matchAll(/["'`]((?:\.{0,2}\/)?(?:static\/(?:js|chunks)|_next\/static\/[\w\-/]+|assets|chunks|build|dist|js)\/[\w\-./]+\.(?:m?js))["'`]/g)) chunks.add(m[1]!);
-  for (const m of code.matchAll(/__vite__mapDeps\(\[([^\]]+)\]/g)) for (const x of m[1]!.matchAll(/["']([^"']+\.(?:m?js))["']/g)) chunks.add(x[1]!);
-  for (const m of code.matchAll(/import\(\s*["']([^"']+\.(?:m?js))["']\s*\)/g)) chunks.add(m[1]!);
+  for (const m of code.matchAll(/["'`]((?:\.{0,2}\/)?(?:static\/(?:js|chunks)|_next\/static\/[\w\-/]+|assets|chunks|build|dist|js)\/[\w\-./]+\.(?:m?js))["'`]/g)) chunks.add((m[1] ?? ""));
+  for (const m of code.matchAll(/__vite__mapDeps\(\[([^\]]+)\]/g)) for (const x of (m[1] ?? "").matchAll(/["']([^"']+\.(?:m?js))["']/g)) chunks.add((x[1] ?? ""));
+  for (const m of code.matchAll(/import\(\s*["']([^"']+\.(?:m?js))["']\s*\)/g)) chunks.add((m[1] ?? ""));
   const wp = code.match(/\.u\s*=\s*\w+\s*=>\s*["']([^"']*)["']\s*\+\s*\w+\s*\+\s*["']([^"']*)["']\s*\+\s*(?:\{([^}]{0,6000})\})?/);
   if (wp) { const hashes = wp[3] ? [...wp[3].matchAll(/(["']?[\w-]+["']?)\s*:\s*["']([\w]+)["']/g)] : []; for (const [, id, h] of hashes) chunks.add(`${wp[1]}${String(id).replace(/["']/g, '')}${wp[2]?.replace(/\..*$/, '.')}${h}.js`.replace(/\.\./g, '.')); }
   const sm = code.slice(-600).match(/\/\/[#@]\s*sourceMappingURL=([^\s]+)/);

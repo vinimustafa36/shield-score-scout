@@ -23,7 +23,7 @@ export function validate(c: Candidate): Validated {
   if (c.protectedBy) { state = 'PROTECTED'; reason = 'recurso protegido por autenticação ou bloqueio'; }
   else if (fp) { state = 'NOT_VULNERABLE'; reason = `descartado como falso positivo: ${c.responseKind}`; }
   else if (!observed.length) { state = 'NOT_VULNERABLE'; reason = 'nenhum indicador observado'; }
-  else if (strong && c.reproduced !== false && raw >= 85) { state = 'CONFIRMED'; reason = 'evidência direta, específica e reproduzida'; }
+  else if (strong && c.reproduced === true && raw >= 85) { state = 'CONFIRMED'; reason = 'evidência direta, específica e reproduzida'; }
   else if (observed.length >= 2 || strong) { state = 'LIKELY'; reason = strong ? 'evidência direta sem reprodução/margem suficiente' : 'múltiplos indicadores concordantes sem prova direta'; }
   else { state = 'SUSPICIOUS'; reason = 'indicador único ou fraco'; }
   if (c.maxState && ORDER.includes(state) && ORDER.indexOf(state) > ORDER.indexOf(c.maxState)) { state = c.maxState; reason += `; limitado a ${c.maxState} por este módulo`; }

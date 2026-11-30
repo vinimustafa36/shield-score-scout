@@ -35,7 +35,7 @@ export function extractHtml(html: string, pageUrl: string): HtmlExtract {
   for (const f of document.querySelectorAll('form')) {
     const action = abs(f.getAttribute('action') || pageUrl, base) ?? pageUrl; const method = (f.getAttribute('method') || 'GET').toUpperCase();
     const fields: { name: string; type: string }[] = [];
-    for (const i of f.querySelectorAll('input[name], select[name], textarea[name]')) fields.push({ name: i.getAttribute('name')!, type: (i.getAttribute('type') ?? i.tagName.toLowerCase()).toLowerCase() });
+    for (const i of f.querySelectorAll('input[name], select[name], textarea[name]')) fields.push({ name: (i.getAttribute('name') ?? ''), type: (i.getAttribute('type') ?? i.tagName.toLowerCase()).toLowerCase() });
     const info: FormInfo = { action, method, fields, hasPassword: fields.some(x => x.type === 'password'), hasFile: fields.some(x => x.type === 'file') || /multipart/i.test(f.getAttribute('enctype') ?? ''), hasCsrfToken: fields.some(x => /csrf|xsrf|_token|authenticity|nonce|__requestverificationtoken/i.test(x.name)), page: pageUrl };
     forms.push(info);
     ref(action, 'html:form', method, { fields: fields.map(x => x.name), kind: info.hasFile ? 'upload' : info.hasPassword ? 'auth' : classifyEndpoint(action), requestSchema: Object.fromEntries(fields.map(x => [x.name, x.type])) });

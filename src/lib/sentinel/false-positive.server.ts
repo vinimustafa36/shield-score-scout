@@ -34,10 +34,11 @@ export function classify(d: HttpDocument, p: Profile, expectedPath?: string): { 
   for (const m of p.misses) if (m.ok) best = Math.max(best, d.bodyHash === m.bodyHash ? 1 : (isHtml(d) === isHtml(m) ? similarity(d.body, m.body) : 0));
   const rootSim = isHtml(d) && p.root.ok ? similarity(d.body, p.root.body) : 0;
   const expectsAsset = expectedPath && /\.(?:env|git|sql|zip|json|log|bak|lock|xml|php|txt)(?:$|\/|\?)|\/\.(?:git|env|svn)/i.test(expectedPath);
-  if (p.misses.some(m => m.status === 200) && isHtml(d) && (best >= 0.88 || (expectsAsset && rootSim >= 0.88))) return { kind: 'spa-fallback', reason: 'idêntico/similar ao fallback da SPA', similarityToFallback: Math.max(best, rootSim) };
+  if (p.misses.some(m => m.status === 200 && isHtml(m)) && isHtml(d) && (best >= 0.88 || (expectsAsset && rootSim >= 0.88))) return { kind: 'spa-fallback', reason: 'idêntico/similar ao fallback da SPA', similarityToFallback: Math.max(best, rootSim) };
   if (isHtml(d) && ERR_RE.test(d.htmlTitle ?? '') && d.body.length < 20000) return { kind: 'soft-404', reason: 'HTTP 200 com página de erro/não encontrado', similarityToFallback: best };
   if (isHtml(d) && /(<h1[^>]*>\s*(?:404|not found|error|erro)|something went wrong|stack trace)/i.test(d.body.slice(0, 8000)) && d.body.length < 30000) return { kind: 'soft-404', reason: 'página de erro genérica com HTTP 200', similarityToFallback: best };
+  if (p.misses.some(m=>m.status===200) && best>=0.94 && !isHtml(d)) return {kind:'soft-404', reason:'réplica do erro JSON/texto global', similarityToFallback:best};
   return { kind: 'resource', reason: 'resposta distinta de fallback, login, erro e redirect', similarityToFallback: best };
 }
 export function protectedKind(k: ResponseKind): boolean { return k === 'login' || k === 'unauthorized' || k === 'forbidden' || k === 'challenge'; }
-export function falsePositiveKind(k: ResponseKind): boolean { return ['spa-fallback', 'soft-404', 'login', 'error', 'app-redirect'].includes(k); }
+export function falsePositiveKind(k: ResponseKind): boolean { return ['spa-fallback', 'soft-404', 'login', 'error', 'app-redirect', 'not-found', 'forbidden', 'unauthorized', 'challenge'].includes(k); }
