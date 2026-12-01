@@ -1003,7 +1003,12 @@ type Ctx = { origin: string; root: Probe; baseline: Baseline | null };
 
 const SEVERITY_WEIGHT: Record<Severity, number> = { critical: 30, high: 18, medium: 9, low: 4, info: 1 };
 
-export async function runScan(rawTarget: string): Promise<ScanReport> {
+export async function runScan(rawTarget: string, options: import('./sentinel/types').ScanOptions = {}): Promise<ScanReport> {
+  const { orchestrate } = await import('./sentinel/orchestrator.server');
+  return orchestrate(rawTarget, options);
+}
+
+async function legacyScan(rawTarget: string): Promise<ScanReport> {
   const started = Date.now();
   const budget = new Budget(REQUEST_BUDGET);
   let origin: string;
@@ -1165,7 +1170,7 @@ export async function runScan(rawTarget: string): Promise<ScanReport> {
     technologies,
     pages,
     scripts,
-    endpoints: apiEndpoints,
+    endpoints: [],
     secrets: allSecrets,
     coverage,
     fingerprints,

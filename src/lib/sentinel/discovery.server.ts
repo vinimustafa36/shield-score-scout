@@ -39,14 +39,14 @@ function schemaOf(v: unknown, depth = 0): Record<string, string> {
 }
 const OAS_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
 function parseOpenApi(url: string, spec: Record<string, any>, origin: string): DiscoveryReference[] {
-  const refs: DiscoveryReference[] = []; const servers: string[] = Array.isArray(spec.servers) ? spec.servers.map((s: any) => String(s.url ?? '')) : spec.host ? [`${(spec.schemes?.[0] ?? 'https')}://${spec.host}${spec.basePath ?? ''}`] : [''];
+  const refs: DiscoveryReference[] = []; const servers: string[] = Array.isArray(spec['servers']) ? spec['servers'].map((s: any) => String(s.url ?? '')) : spec['host'] ? [`${(spec['schemes']?.[0] ?? 'https')}://${spec['host']}${spec['basePath'] ?? ''}`] : [''];
   let base = servers[0] ?? ''; try { base = new URL(base || '/', url).toString().replace(/\/$/, ''); } catch { base = origin; }
-  for (const [p, item] of Object.entries<any>(spec.paths ?? {}).slice(0, 300)) for (const m of OAS_METHODS) {
+  for (const [p, item] of Object.entries<any>(spec['paths'] ?? {}).slice(0, 300)) for (const m of OAS_METHODS) {
     const op = item?.[m]; if (!op) continue;
     const params = [...(item.parameters ?? []), ...(op.parameters ?? [])];
     const headers = params.filter((x: any) => x?.in === 'header').map((x: any) => x.name);
     const body = op.requestBody?.content?.['application/json']?.schema?.properties ?? params.find((x: any) => x?.in === 'body')?.schema?.properties ?? {};
-    const secured = Array.isArray(op.security) ? op.security.length > 0 : Boolean(spec.security?.length);
+    const secured = Array.isArray(op.security) ? op.security.length > 0 : Boolean(spec['security']?.length);
     const u = base + p.replace(/\{([^}]+)\}/g, '{$1}');
     refs.push({ url: u, method: m.toUpperCase(), source: `openapi${secured ? ':auth' : ':sem-security'}`, kind: classifyEndpoint(u), parameters: params.filter((x: any) => x?.name).map((x: any) => x.name), fields: Object.keys(body), expectedHeaders: headers, requestSchema: Object.fromEntries(Object.entries<any>(body).map(([k, v]) => [k, String(v?.type ?? 'unknown')])), dynamic: /\{/.test(p), external: new URL(u.replace(/[{}]/g,'_')).origin !== origin });
   }

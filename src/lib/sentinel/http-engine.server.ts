@@ -27,9 +27,9 @@ export class CookieJar {
       const name = pair.slice(0, i).trim(); const value = pair.slice(i + 1);
       const options = Object.fromEntries(attrs.map(a => { const [k = '', ...v] = a.trim().split('='); return [k.toLowerCase(), v.join('=')]; }));
       // Host-only isolation is intentional: cookies never cross a scan origin.
-      if (options.domain && options.domain.replace(/^\./, '').toLowerCase() !== u.hostname) continue;
-      const path = options.path?.startsWith('/') ? options.path : u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1) || '/';
-      const expires = options['max-age'] !== undefined ? Date.now() + Number(options['max-age']) * 1000 : options.expires ? Date.parse(options.expires) : Infinity;
+      if (options['domain'] && options['domain'].replace(/^\./, '').toLowerCase() !== u.hostname) continue;
+      const path = options['path']?.startsWith('/') ? options['path'] : u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1) || '/';
+      const expires = options['max-age'] !== undefined ? Date.now() + Number(options['max-age']) * 1000 : options['expires'] ? Date.parse(options['expires']) : Infinity;
       const key = `${u.origin} ${path} ${name}`;
       if (expires <= Date.now()) this.cookies.delete(key);
       else this.cookies.set(key, {name, value, host:u.origin, path, secure:'secure' in options, expires});
@@ -98,12 +98,12 @@ export class HttpEngine {
           if (!this.canAfford()) { this.stats.budgetExhausted = true; return emptyDoc(url, current, chain, started, 'orçamento esgotado'); }
           this.stats.requests++;
           const headers: Record<string, string> = { 'user-agent': UA, accept: '*/*', ...(init.headers ?? {}) };
-          const cookie = !init.anonymous ? this.jar.header(current) : null; if (cookie) headers.cookie = cookie;
-          if (init.anonymous) { delete headers.cookie; delete headers.authorization; }
+          const cookie = !init.anonymous ? this.jar.header(current) : null; if (cookie) headers['cookie'] = cookie;
+          if (init.anonymous) { delete headers['cookie']; delete headers['authorization']; }
           const res = await this.fetcher(current, { method: hop === 0 ? method : 'GET', headers, body: hop === 0 ? init.body ?? null : null, redirect: 'manual', signal: AbortSignal.timeout(this.config.timeoutMs) });
           const sc = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
           if (!init.anonymous) this.jar.update(sc, current);
-          const loc = res.headers.get('location');
+          const loc = res.headers['get']('location');
           if (res.status >= 300 && res.status < 400 && loc && hop < 5 && init.followRedirects !== false) {
             const next = new URL(loc, current).toString(); chain.push({ status: res.status, location: loc });
             if (new URL(next).hostname.replace(/^www\./, '') !== new URL(this.targetOrigin).hostname.replace(/^www\./, '')) { return await this.finish(res, url, current, chain, started, sc, method === 'HEAD'); }
@@ -121,11 +121,11 @@ export class HttpEngine {
     return emptyDoc(url, current, chain, started, 'falha inesperada');
   }
   private async finish(res: Response, url: string, finalUrl: string, chain: HttpDocument['redirectChain'], started: number, cookies: string[], head: boolean): Promise<HttpDocument> {
-    const headers: Record<string, string> = {}; res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+    const headers: Record<string, string> = {}; res.headers['forEach']((v, k) => { headers[k.toLowerCase()] = v; });
     const ct = headers['content-type'] ?? ''; const binary = /image|font|video|audio|zip|octet-stream|pdf/i.test(ct) && !/json|xml|text/i.test(ct);
     const { text, truncated } = head ? { text: '', truncated: false } : binary ? await readBounded(res, 2048, 'latin1') : await readBounded(res, this.config.maxBodyBytes);
     if (head) await res.body?.cancel();
     const title = text.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1]?.trim() ?? null;
-    return { requestedUrl: url, finalUrl, status: res.status, redirectChain: chain, headers, contentType: ct, contentLength: headers['content-length'] ? Number(headers['content-length']) : null, receivedBytes: text.length, cookies, server: headers.server ?? null, technology: [], bodyHash: await sha256(text), bodyPreview: text.slice(0, 300), htmlTitle: title, isLoginPage: detectLoginPage(finalUrl, text, ct), elapsedMs: Date.now() - started, body: text, ok: true, truncated };
+    return { requestedUrl: url, finalUrl, status: res.status, redirectChain: chain, headers, contentType: ct, contentLength: headers['content-length'] ? Number(headers['content-length']) : null, receivedBytes: text.length, cookies, server: headers['server'] ?? null, technology: [], bodyHash: await sha256(text), bodyPreview: text.slice(0, 300), htmlTitle: title, isLoginPage: detectLoginPage(finalUrl, text, ct), elapsedMs: Date.now() - started, body: text, ok: true, truncated };
   }
 }

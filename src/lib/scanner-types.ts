@@ -1,3 +1,6 @@
+import type { Endpoint, ModuleResult, WordPressInventory } from './sentinel/types';
+import type { Discovery } from './sentinel/discovery.server';
+import type { EngineStats } from './sentinel/http-engine.server';
 export type FindingStatus =
   | "CONFIRMED"
   | "LIKELY"
@@ -32,11 +35,11 @@ export type Finding = {
   recommendation: string;
   evidence: Record<string, unknown>;
   /** Campos da spec §25 — opcionais para compatibilidade. */
-  url?: string;
-  method?: string;
-  authRequired?: boolean;
-  impact?: string;
-  reference?: string;
+  url?: string | undefined;
+  method?: string | undefined;
+  authRequired?: boolean | undefined;
+  impact?: string | undefined;
+  reference?: string | undefined;
 };
 
 export type HttpSnapshot = {
@@ -131,13 +134,18 @@ export type ScanReport = {
   findings: Finding[];
   score: number;
   counts: Record<FindingStatus, number>;
-  error?: string;
+  error?: string | undefined;
   /** Novos blocos da plataforma. */
   technologies: TechHit[];
   pages: PageInfo[];
   scripts: string[];
-  endpoints: EndpointInfo[];
+  endpoints: Endpoint[];
   secrets: SecretHit[];
   coverage: Coverage;
   fingerprints: Fingerprints;
+  modules?: ModuleResult[];
+  engines?: ModuleResult[];
+  wordpress?: WordPressInventory | null;
+  discovery?: Omit<Discovery, 'endpoints' | 'scripts' | 'scriptBodies' | 'secrets'> & { deduplicated: number };
+  transport?: EngineStats;
 };

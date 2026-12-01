@@ -15,15 +15,16 @@ function jsonOf(body: string): unknown { try { return JSON.parse(body); } catch 
 function recordCount(j: unknown): number | null { if (Array.isArray(j)) return j.length; if (j && typeof j === 'object') for (const v of Object.values(j)) if (Array.isArray(v)) return v.length; return null; }
 export async function probeApis(http: HttpEngine, origin: string, profile: Profile, endpoints: Endpoint[], maxProbe = 36): Promise<ApiResult> {
   const findings: Finding[] = []; const sens: SensitiveSample[] = []; let falsePositives = 0, probed = 0;
-  const candidates = endpoints.filter(e => !e.external && !e.dynamic && !/^wss?:/i.test(e.url) && e.kind !== 'websocket' && (e.kind !== 'route' || e.source.startsWith('html:form') && false))
+  const candidates = endpoints.filter(e => !e.external && !e.dynamic && !/^wss?:/i.test(e.url) && e.kind !== 'websocket' && e.kind !== 'route')
     .sort((a, b) => (PRIORITY[a.kind] ?? 15) - (PRIORITY[b.kind] ?? 15)).slice(0, maxProbe);
   for (const e of candidates) {
     if (!http.canAfford(3)) break;
     const url = e.url.replace(/%7B/gi, '{');
-    const safeGet = ['GET', 'HEAD'].includes(e.method) || e.method === 'POST' && e.kind === 'graphql' && false;
+    const safeGet = ['GET', 'HEAD'].includes(e.method);
     // Mutating endpoints (POST/PUT/PATCH/DELETE) are never invoked: only OPTIONS is allowed to learn their methods.
-    const get = safeGet ? await http.request(url, { headers: { origin: EVIL, accept: 'application/json, text/html;q=0.8,*/*;q=0.5' } }) : null;
-    const opt = await http.request(url, { method: 'OPTIONS', headers: { origin: EVIL, 'access-control-request-method': e.method === 'GET' ? 'GET' : e.method } });
+    const get = safeGet ? await http.request(url, { anonymous:true, headers: { origin: EVIL, accept: 'application/json, text/html;q=0.8,*/*;q=0.5' } }) : null;
+    const opt = await http.request(url, { method: 'OPTIONS', anonymous:true, headers: { origin: EVIL, 'access-control-request-method': e.method === 'GET' ? 'GET' : e.method } });
+    if (!get?.ok && !opt.ok) { e.auth='error'; continue; }
     probed++; e.tested = true;
     const d = get ?? opt; const cl = classify(d, profile, new URL(url).pathname);
     e.status = d.status; e.contentType = d.contentType; e.bytes = d.receivedBytes; e.responseKind = cl.kind;
@@ -45,8 +46,9 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
       const pii = samples.some(s => ['email', 'CPF', 'telefone', 'endereço', 'dados financeiros', 'dados médicos'].includes(s.type));
       const sensitiveFields = Object.keys(e.responseSchema ?? {}).filter(k => SENSITIVE_FIELD.test(k) && !/^(?:role|session)$/i.test(k));
       const n = Array.isArray(j) ? j.length : recordCount(j) ?? 0;
-      const again = privileged && nonHtml ? await http.request(url, { headers: { accept: 'application/json', 'x-sentinela-repeat': '1' }, cache: false }) : null;
-      const reproduced = again ? again.status === d.status && Math.abs(again.receivedBytes - d.receivedBytes) < Math.max(200, d.receivedBytes * 0.3) : undefined;
+      if (samples.length) http.markSensitive(url);
+      const again = privileged && nonHtml && !samples.length ? await http.request(url, { anonymous:true, headers: { accept: 'application/json', 'x-sentinela-repeat': '1' }, cache: false }) : null;
+      const reproduced = again ? again.status === d.status && Object.keys(schemaOf(jsonOf(again.body))).join(',')===Object.keys(e.responseSchema??{}).join(',') : undefined;
       const v = validate({
         test: `api_unauthenticated_${e.method}_${new URL(url).pathname}`, title: `API ${e.kind} acessível sem autenticação: ${e.path}`, category: 'API', severity: e.kind === 'admin' || hardSecret ? 'high' : 'medium',
         description: 'Endpoint de função sensível respondeu com dados estruturados sem sessão. Dados são classificados e mascarados; o corpo não é armazenado.',
@@ -57,20 +59,20 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
           { name: 'resposta distinta de fallback/login/erro', weight: 20, observed: cl.kind === 'resource' },
           { name: 'JSON/estrutura de dados', weight: 15, observed: j !== undefined && nonHtml },
           { name: 'endpoint de função privilegiada', weight: 20, observed: privileged },
-          { name: 'dados sensíveis classificados', weight: 35, observed: hardSecret || sensitiveFields.length > 0, strong: hardSecret || sensitiveFields.length >= 2 },
+          { name: 'dados sensíveis classificados', weight: 35, observed: hardSecret || sensitiveFields.length > 0, strong:false },
           { name: 'PII em resposta pública', weight: 20, observed: pii && privileged },
           { name: 'lista com muitos registros', weight: 10, observed: n >= 25 && privileged },
           { name: 'resposta reproduzida', weight: 15, observed: reproduced === true },
-        ], responseKind: cl.kind, reproduced,
+        ], responseKind: cl.kind, reproduced, maxState:'LIKELY',
       });
       if (privileged && nonHtml && j !== undefined || hardSecret) { if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); if (v.falsePositive) falsePositives++; }
       if (/actuator|\/env\b|\/heapdump|phpinfo|debug|telescope|_profiler/i.test(url) && (/"propertySources"|"activeProfiles"|"status"\s*:\s*"UP"|PHP Version|Telescope|sf-toolbar/i.test(d.body))) {
-        findings.push(validate({ test: `debug_endpoint_${new URL(url).pathname}`, title: `Endpoint de debug/monitoramento exposto: ${e.path}`, category: 'Debug', severity: 'high', description: 'Interface de diagnóstico retornou conteúdo característico, não uma página genérica.', reproduction: `GET ${url}`, recommendation: 'Desative ou restrinja por rede/autenticação.', url, method: 'GET', authRequired: false, discovery: `Encontrado via ${e.source}`, testDescription: 'GET + assinatura específica da tecnologia', signals: [{ name: 'assinatura específica', weight: 60, observed: true, strong: true }, { name: 'resposta distinta do fallback', weight: 30, observed: cl.kind === 'resource' }], responseKind: cl.kind, reproduced: true }).finding);
+        findings.push(validate({ test: `debug_endpoint_${new URL(url).pathname}`, title: `Endpoint de debug/monitoramento exposto: ${e.path}`, category: 'Debug', severity: 'high', description: 'Interface de diagnóstico retornou conteúdo característico, não uma página genérica.', reproduction: `GET ${url}`, recommendation: 'Desative ou restrinja por rede/autenticação.', url, method: 'GET', authRequired: false, discovery: `Encontrado via ${e.source}`, testDescription: 'GET + assinatura específica da tecnologia', signals: [{ name: 'assinatura específica', weight: 60, observed: true, strong: true }, { name: 'resposta distinta do fallback', weight: 30, observed: cl.kind === 'resource' }], responseKind: cl.kind, reproduced: false, maxState:'LIKELY' }).finding);
       }
     }
     if (e.corsReflectsOrigin && e.corsAllowCredentials === 'true') {
       const readable = Boolean(get && cl.kind === 'resource');
-      findings.push(validate({ test: `cors_reflects_${e.method}_${new URL(url).pathname}`, title: `CORS reflete Origin arbitrária com credenciais: ${e.path}`, category: 'CORS', severity: readable && e.kind !== 'route' ? 'high' : 'medium', description: 'Origem arbitrária refletida com Allow-Credentials: true; sites de terceiros podem ler respostas autenticadas.', reproduction: `GET/OPTIONS ${url} com Origin: ${EVIL}`, recommendation: 'Use allowlist de origens e nunca combine origem dinâmica com credenciais.', url, method: e.method, discovery: `Encontrado via ${e.source}`, testDescription: 'Origin controlada inofensiva; leitura dos cabeçalhos CORS', signals: [{ name: 'origem de teste refletida', weight: 45, observed: true, strong: true }, { name: 'credenciais permitidas', weight: 45, observed: true }, { name: 'recurso real (não fallback)', weight: 10, observed: readable }], responseKind: cl.kind, reproduced: true }).finding);
+      findings.push(validate({ test: `cors_reflects_${e.method}_${new URL(url).pathname}`, title: `CORS reflete Origin arbitrária com credenciais: ${e.path}`, category: 'CORS', severity: readable && e.kind !== 'route' ? 'high' : 'medium', description: 'Origem arbitrária refletida com Allow-Credentials: true; sites de terceiros podem ler respostas autenticadas.', reproduction: `GET/OPTIONS ${url} com Origin: ${EVIL}`, recommendation: 'Use allowlist de origens e nunca combine origem dinâmica com credenciais.', url, method: e.method, discovery: `Encontrado via ${e.source}`, testDescription: 'Origin controlada inofensiva; leitura dos cabeçalhos CORS', signals: [{ name: 'origem de teste refletida', weight: 45, observed: true, strong: true }, { name: 'credenciais permitidas', weight: 45, observed: true }, { name: 'recurso real (não fallback)', weight: 10, observed: readable }], responseKind: cl.kind, reproduced: false, maxState:'LIKELY' }).finding);
     }
   }
   return { findings, probed, sensitive: sens, falsePositives };

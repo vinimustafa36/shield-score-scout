@@ -4,7 +4,7 @@ import type { DiscoveryReference } from './types';
 import { classifyEndpoint, extractParams } from './classify-endpoint';
 import { detectSensitive } from './sensitive-data';
 
-type Node = { type: string; start: number; end: number; [k: string]: any };
+type Node = { type: string; start: number; end: number; value?: any; name?: any; quasis?: any; expressions?: any; operator?: any; left?: any; right?: any; property?: any; callee?: any; arguments?: any; properties?: any; key?: any; object?: any };
 export type JsAnalysis = { references: DiscoveryReference[]; chunks: string[]; sourceMap: string | null; graphql: { name: string; type: string; fields: string[] }[]; websockets: string[]; secrets: Awaited<ReturnType<typeof detectSensitive>>; parser: 'ast' | 'regex-only' };
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request'];
 const CLIENT_NAME = /axios|http|api|client|request|fetcher|ky|instance|service|\$|superagent|got|ofetch|\$fetch|xhr|ajax|trpc|supabase/i;

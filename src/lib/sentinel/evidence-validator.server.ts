@@ -3,13 +3,13 @@ import type { ResponseKind } from './types';
 import { falsePositiveKind } from './false-positive.server';
 import { sanitizeReport } from './sensitive-data';
 
-export type Signal = { name: string; weight: number; observed: boolean; strong?: boolean; detail?: string };
+export type Signal = { name: string; weight: number; observed: boolean; strong?: boolean | undefined; detail?: string };
 export type Candidate = {
   test: string; title: string; category: string; severity: Severity; description: string; reproduction: string; recommendation: string;
-  url?: string; method?: string; authRequired?: boolean; impact?: string; reference?: string;
-  discovery: string; testDescription: string; baseline?: Record<string, unknown>; variant?: Record<string, unknown>; comparison?: Record<string, unknown>;
-  signals: Signal[]; responseKind?: ResponseKind; reproduced?: boolean; maxState?: Extract<FindingStatus, 'CONFIRMED' | 'LIKELY' | 'SUSPICIOUS'>;
-  protectedBy?: boolean; extra?: Record<string, unknown>;
+  url?: string | undefined; method?: string | undefined; authRequired?: boolean | undefined; impact?: string | undefined; reference?: string | undefined;
+  discovery: string; testDescription: string; baseline?: Record<string, unknown> | undefined; variant?: Record<string, unknown> | undefined; comparison?: Record<string, unknown> | undefined;
+  signals: Signal[]; responseKind?: ResponseKind; reproduced?: boolean | undefined; maxState?: Extract<FindingStatus, 'CONFIRMED' | 'LIKELY' | 'SUSPICIOUS'> | undefined;
+  protectedBy?: boolean | undefined; extra?: Record<string, unknown> | undefined;
 };
 export type Validated = { finding: Finding; falsePositive: boolean };
 const ORDER: FindingStatus[] = ['SUSPICIOUS', 'LIKELY', 'CONFIRMED'];
