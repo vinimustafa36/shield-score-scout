@@ -17,7 +17,7 @@ export function extractHtml(html: string, pageUrl: string): HtmlExtract {
   const origin = new URL(pageUrl).origin;
   const ref = (url: string, source: string, method = 'GET', extra: Partial<DiscoveryReference> = {}) => {
     const { parameters, dynamic } = extractParams(url);
-    refs.push({ url, method, source, kind: classifyEndpoint(url), parameters, fields: [], expectedHeaders: [], dynamic, external: new URL(url).origin !== origin, ...extra });
+    refs.push({ url, method, source, locations:[pageUrl], kind: classifyEndpoint(url), parameters, fields: [], expectedHeaders: [], dynamic, external: new URL(url).origin !== origin, ...extra });
   };
   for (const a of document.querySelectorAll('a[href], area[href]')) { const u = abs(a.getAttribute('href'), base); if (u && !ASSET.test(u)) { links.add(u); } }
   for (const el of document.querySelectorAll('iframe[src], frame[src]')) { const u = abs(el.getAttribute('src'), base); if (u) links.add(u); }

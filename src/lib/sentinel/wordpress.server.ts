@@ -3,6 +3,7 @@ import type { HttpEngine } from './http-engine.server';
 import type { DiscoveryReference, Profile, WordPressInventory } from './types';
 import { classify, isHtml } from './false-positive.server';
 import { validate } from './evidence-validator.server';
+import { detectSensitive } from './sensitive-data';
 import { classifyEndpoint } from './classify-endpoint';
 
 type Advisory = { id: string; component: string; type: 'core' | 'plugin' | 'theme'; slug?: string; below: string; summary: string; url: string };
@@ -34,12 +35,12 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
     return m;
   };
   const plugins = found('plugins'), themes = found('themes');
-  const get = (p: string, init?: Parameters<HttpEngine['request']>[1]) => http.request(origin + p, init);
+  const get = (p: string, init?: Parameters<HttpEngine['request']>[1]) => http.request(origin + p, {anonymous:true,...init});
   // core version from feed/readme when not already known
   if (!inv.coreVersion && http.canAfford(4)) { const f = await get('/feed/'); inv.coreVersion = f.body.match(/<generator>https?:\/\/wordpress\.org\/\?v=([\d.]+)/)?.[1] ?? null; }
   const readme = http.canAfford(4) ? await get('/readme.html') : null;
   const rv = readme?.ok && readme.status === 200 ? /Version\s+([\d.]+)/i.exec(readme.body)?.[1] : null;
-  if (rv) { inv.coreVersion ||= rv; findings.push(validate({ test: 'wp_readme', title: 'WordPress readme.html exposto (revela versão)', category: 'WordPress', severity: 'low', description: 'readme.html revela a versão do core.', reproduction: `GET ${origin}/readme.html`, recommendation: 'Remova readme.html do deploy.', url: origin + '/readme.html', method: 'GET', authRequired: false, discovery: 'Teste direto de arquivo conhecido do WordPress', testDescription: 'GET + regex de versão', signals: [{ name: 'versão extraída do arquivo', weight: 90, observed: true, strong: true }], responseKind: classify(readme, profile, '/readme.html').kind, reproduced: true }).finding); }
+  if (rv && readme) { inv.coreVersion ||= rv; findings.push(validate({ test: 'wp_readme', title: 'WordPress readme.html exposto (revela versão)', category: 'WordPress', severity: 'low', description: 'readme.html revela a versão do core.', reproduction: `GET ${origin}/readme.html`, recommendation: 'Remova readme.html do deploy.', url: origin + '/readme.html', method: 'GET', authRequired: false, discovery: 'Teste direto de arquivo conhecido do WordPress', testDescription: 'GET + regex de versão', signals: [{ name: 'versão extraída do arquivo', weight: 90, observed: true, strong: true }], responseKind: classify(readme, profile, '/readme.html').kind, reproduced: true }).finding); }
   // REST API
   if (http.canAfford(6)) {
     const idx = await get('/wp-json/');
@@ -50,18 +51,19 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
         const path = route.replace(/\(\?P<(\w+)>[^)]*\)/g, '{$1}').replace(/\([^)]*\)\??/g, '{x}'); const url = `${origin}/wp-json${path}`;
         const methods = [...new Set<string>((def.endpoints ?? []).flatMap((e: any) => e.methods ?? ['GET']))];
         const args = [...new Set<string>((def.endpoints ?? []).flatMap((e: any) => Object.keys(e.args ?? {})))];
-        for (const m of methods.slice(0, 4)) refs.push({ url, method: m, source: 'wordpress:rest-index', kind: classifyEndpoint(url), parameters: args, fields: [], expectedHeaders: [], dynamic: /\{/.test(path), external: false });
+        for (const m of methods.slice(0, 4)) refs.push({ url, method: m, locations:[origin+'/wp-json/'], source: 'wordpress:rest-index', kind: classifyEndpoint(url), parameters: args, fields: [], expectedHeaders: [], dynamic: /\{/.test(path), external: false });
       }
       findings.push(validate({ test: 'wp_rest_api', title: `WordPress REST API pública (${j.namespaces.length} namespaces, ${Object.keys(j.routes ?? {}).length} rotas)`, category: 'WordPress', severity: 'info', description: 'Índice REST lista namespaces e rotas; usado para alimentar o inventário e identificar plugins.', reproduction: `GET ${origin}/wp-json/`, recommendation: 'Restrinja rotas não utilizadas; a REST pública é normal em WordPress.', url: origin + '/wp-json/', method: 'GET', authRequired: false, discovery: 'link rel=api.w.org / rota padrão', testDescription: 'GET + JSON com namespaces', signals: [{ name: 'índice REST válido', weight: 90, observed: true, strong: true }], responseKind: cl.kind, reproduced: true, extra: { namespaces: j.namespaces.slice(0, 30) } }).finding);
       for (const ns of j.namespaces as string[]) { const slug = (ns.split('/')[0] ?? ''); if (!/^(?:wp|oembed|wp-site-health|wp-block-editor|wp-abilities|)$/.test(slug) && !plugins.has(slug)) plugins.set(slug, null); }
     }
     const users = await get('/wp-json/wp/v2/users?per_page=3');
     const ucl = classify(users, profile, '/wp-json/wp/v2/users'); let uj: any; try { uj = JSON.parse(users.body); } catch { uj = undefined; }
+    if ((await detectSensitive(users.body,users.finalUrl)).length) http.markSensitive(users.finalUrl);
     const ok = users.status === 200 && Array.isArray(uj) && uj.length > 0 && uj.every((u: any) => typeof u?.slug === 'string');
-    findings.push(validate({ test: 'wp_users_enum', title: 'Enumeração de usuários via REST (/wp-json/wp/v2/users)', category: 'WordPress', severity: 'medium', description: 'A API REST lista identificadores de usuário (slug). Apenas contagem é registrada; nomes não são armazenados.', reproduction: `GET ${origin}/wp-json/wp/v2/users?per_page=3`, recommendation: 'Restrinja a rota a usuários autenticados.', url: origin + '/wp-json/wp/v2/users', method: 'GET', authRequired: false, impact: 'Facilita ataques direcionados de senha/engenharia social.', discovery: 'Rota padrão da REST do WordPress', testDescription: 'GET limitado a 3 itens; validação estrutural dos objetos', signals: [{ name: 'lista de objetos de usuário', weight: 70, observed: ok, strong: ok }, { name: 'resposta distinta do fallback', weight: 25, observed: ucl.kind === 'resource' }], responseKind: ucl.kind, reproduced: ok, protectedBy: users.status === 401 || users.status === 403, extra: { usuarios_retornados: ok ? uj.length : 0 } }).finding);
+    findings.push(validate({ test: 'wp_users_enum', title: 'Enumeração de usuários via REST (/wp-json/wp/v2/users)', category: 'WordPress', severity: 'medium', description: 'A API REST lista identificadores de usuário (slug). Apenas contagem é registrada; nomes não são armazenados.', reproduction: `GET ${origin}/wp-json/wp/v2/users?per_page=3`, recommendation: 'Restrinja a rota a usuários autenticados.', url: origin + '/wp-json/wp/v2/users', method: 'GET', authRequired: false, impact: 'Facilita ataques direcionados de senha/engenharia social.', discovery: 'Rota padrão da REST do WordPress', testDescription: 'GET limitado a 3 itens; validação estrutural dos objetos', signals: [{ name: 'lista de objetos de usuário', weight: 70, observed: ok, strong: ok }, { name: 'resposta distinta do fallback', weight: 25, observed: ucl.kind === 'resource' }], responseKind: ucl.kind, reproduced:false, maxState:'LIKELY', protectedBy: users.status === 401 || users.status === 403, extra: { usuarios_retornados: ok ? uj.length : 0 } }).finding);
   }
   // XML-RPC (GET only: server replies 405 with a fixed banner)
-  if (http.canAfford(4)) { const x = await get('/xmlrpc.php'); const cl = classify(x, profile, '/xmlrpc.php'); const sig = /XML-RPC server accepts POST requests only/i.test(x.body); findings.push(validate({ test: 'wp_xmlrpc', title: 'WordPress XML-RPC habilitado', category: 'WordPress', severity: 'medium', description: 'xmlrpc.php responde com o banner do servidor XML-RPC; facilita brute force e pingback abuse.', reproduction: `GET ${origin}/xmlrpc.php`, recommendation: 'Desative XML-RPC se não for necessário.', url: origin + '/xmlrpc.php', method: 'GET', authRequired: false, discovery: 'Arquivo padrão do WordPress', testDescription: 'GET + assinatura exata do banner', signals: [{ name: 'banner XML-RPC', weight: 90, observed: sig, strong: sig }], responseKind: sig ? 'resource' : cl.kind, reproduced: sig }).finding); }
+  if (http.canAfford(4)) { const x = await get('/xmlrpc.php'); const cl = classify(x, profile, '/xmlrpc.php'); const sig = /XML-RPC server accepts POST requests only/i.test(x.body); findings.push(validate({ test: 'wp_xmlrpc', title: 'WordPress XML-RPC habilitado', category: 'WordPress', severity: 'info', description: 'xmlrpc.php responde com o banner do servidor XML-RPC; facilita brute force e pingback abuse.', reproduction: `GET ${origin}/xmlrpc.php`, recommendation: 'Desative XML-RPC se não for necessário.', url: origin + '/xmlrpc.php', method: 'GET', authRequired: false, discovery: 'Arquivo padrão do WordPress', testDescription: 'GET + assinatura exata do banner', signals: [{ name: 'banner XML-RPC', weight: 90, observed: sig, strong: sig }], responseKind: sig ? 'resource' : cl.kind, reproduced: sig }).finding); }
   // debug + uploads listing + install
   const files: [string, string, RegExp, 'high' | 'medium' | 'low', string][] = [
     ['/wp-content/debug.log', 'wp_debug_log', /PHP (?:Warning|Fatal error|Notice|Deprecated)|\[\d{2}-\w{3}-\d{4} \d{2}:\d{2}:\d{2} UTC\]/, 'high', 'WordPress debug.log exposto'],
@@ -73,8 +75,9 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
   ];
   for (const [p, id, sig, sev, title] of files) {
     if (!http.canAfford(4)) break; const d = await get(p); const cl = classify(d, profile, p); const hit = d.status === 200 && sig.test(d.body) && cl.kind === 'resource';
+    if ((await detectSensitive(d.body,d.finalUrl)).length) http.markSensitive(d.finalUrl);
     if (!hit && d.status !== 200) continue;
-    const v = validate({ test: id, title, category: 'WordPress', severity: sev, description: 'Arquivo/diretório conhecido respondeu com assinatura de conteúdo real; conteúdo não é armazenado.', reproduction: `GET ${origin}${p}`, recommendation: 'Remova ou bloqueie o acesso público.', url: origin + p, method: 'GET', authRequired: false, discovery: 'Arquivo conhecido do WordPress', testDescription: 'GET + assinatura de conteúdo + comparação com fallback', baseline: { fallback: profile.misses[0]?.status ?? null }, variant: { status: d.status, bytes: d.receivedBytes }, signals: [{ name: 'assinatura do conteúdo', weight: 80, observed: hit, strong: hit }, { name: 'resposta distinta do fallback', weight: 15, observed: cl.kind === 'resource' }], responseKind: cl.kind, reproduced: hit });
+    const v = validate({ test: id, title, category: 'WordPress', severity: sev, description: 'Arquivo/diretório conhecido respondeu com assinatura de conteúdo real; conteúdo não é armazenado.', reproduction: `GET ${origin}${p}`, recommendation: 'Remova ou bloqueie o acesso público.', url: origin + p, method: 'GET', authRequired: false, discovery: 'Arquivo conhecido do WordPress', testDescription: 'GET + assinatura de conteúdo + comparação com fallback', baseline: { fallback: profile.misses[0]?.status ?? null }, variant: { status: d.status, bytes: d.receivedBytes }, signals: [{ name: 'assinatura do conteúdo', weight: 80, observed: hit, strong: hit }, { name: 'resposta distinta do fallback', weight: 15, observed: cl.kind === 'resource' }], responseKind: cl.kind, reproduced:false, maxState:'LIKELY' });
     if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding);
   }
   // plugin versions via readme.txt when ?ver= is absent
@@ -84,7 +87,11 @@ export async function runWordPress(http: HttpEngine, origin: string, profile: Pr
     if (!version && http.canAfford(8)) { const r = await get(`/wp-content/plugins/${slug}/readme.txt`); if (r.ok && r.status === 200 && /===\s*.+\s*===/.test(r.body.slice(0, 500))) version = r.body.match(/Stable tag:\s*([\d.]+)/i)?.[1] ?? null; }
     inv.plugins.push({ name: slug, version });
   }
-  for (const [slug, ver] of [...themes.entries()].slice(0, 6)) inv.themes.push({ name: slug, version: ver });
+  for (const [slug, ver] of [...themes.entries()].slice(0, 6)) {
+    let version=ver;
+    if(!version&&http.canAfford(4)){const d=await get(`/wp-content/themes/${slug}/style.css`);if(d.ok&&d.status===200&&/Theme Name:/i.test(d.body))version=d.body.match(/Version:\s*([\d.]+)/i)?.[1]??null;}
+    inv.themes.push({name:slug,version});
+  }
   // advisory correlation (version-based, never exploited; max LIKELY)
   const matched: Advisory[] = [];
   for (const a of ADVISORIES) {

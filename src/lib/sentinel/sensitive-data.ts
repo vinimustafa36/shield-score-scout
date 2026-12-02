@@ -26,6 +26,7 @@ export function redact(text:string):string {
  const value=typeof captured==='string'?captured:whole;
  return whole.replace(value,maskValue(value,type));
  });
+ out=out.replace(/([?&](?:token|access_token|api_key|password|secret|key)=)[^&#\s]+/gi,'$1[mascarado]');
  out=out.replace(/((?:authorization|cookie|set-cookie)\s*[":=]+\s*)[^\n]+/gi,'$1[mascarado]');
  return out;
 }
@@ -43,6 +44,6 @@ export async function detectSensitive(text:string,location:string):Promise<Sensi
 export function sanitizeReport<T>(value:T):T {
  if(typeof value==='string') return redact(value) as T;
  if(Array.isArray(value)) return value.map(v=>sanitizeReport(v)) as T;
- if(value && typeof value==='object') return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,/^(set-cookie|cookie|authorization|password|access_token|refresh_token)$/i.test(k)?'[mascarado]':sanitizeReport(v)])) as T;
+ if(value && typeof value==='object') return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,/^(set-cookie|cookie|authorization|password|access_token|refresh_token|x-api-key|api-key|x-auth-token)$/i.test(k)?'[mascarado]':sanitizeReport(v)])) as T;
  return value;
 }

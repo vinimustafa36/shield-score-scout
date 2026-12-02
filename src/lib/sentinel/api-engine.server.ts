@@ -23,7 +23,7 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
     const safeGet = ['GET', 'HEAD'].includes(e.method);
     // Mutating endpoints (POST/PUT/PATCH/DELETE) are never invoked: only OPTIONS is allowed to learn their methods.
     const get = safeGet ? await http.request(url, { anonymous:true, headers: { origin: EVIL, accept: 'application/json, text/html;q=0.8,*/*;q=0.5' } }) : null;
-    const opt = await http.request(url, { method: 'OPTIONS', anonymous:true, headers: { origin: EVIL, 'access-control-request-method': e.method === 'GET' ? 'GET' : e.method } });
+    const opt = await http.request(url, { method: 'OPTIONS', anonymous:true, headers: { origin: EVIL, 'access-control-request-method': ['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(e.method)?e.method:'GET' } });
     if (!get?.ok && !opt.ok) { e.auth='error'; continue; }
     probed++; e.tested = true;
     const d = get ?? opt; const cl = classify(d, profile, new URL(url).pathname);

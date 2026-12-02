@@ -52,7 +52,7 @@ export function buildReportTxt(r: ScanReport): string {
     `Data:            ${new Date(r.scannedAt).toLocaleString("pt-BR")}`,
     `Duração:         ${(r.durationMs / 1000).toFixed(1)}s`,
     `Security score:  ${r.score}/100`,
-    `Coverage score:  ${c?.coverageScore ?? 0}/100`,
+    `Coverage score:  ${c?.coverageScore ?? 0}% (módulos, não todo o site)`,
     "",
     "Os dois scores são independentes: um security score alto NÃO significa que todo o site foi auditado.",
     "",
@@ -127,10 +127,16 @@ export function buildReportTxt(r: ScanReport): string {
     out.push(LINE, `SCRIPTS ANALISADOS (${r.scripts.length})`, LINE, ...r.scripts.map((s) => `  ${s}`), "");
   }
   if (r.endpoints?.length) {
-    out.push(LINE, `ENDPOINTS DE API TESTADOS (${r.endpoints.length})`, LINE);
+    out.push(LINE, `INVENTÁRIO DE ENDPOINTS (${r.endpoints.length})`, LINE);
     for (const e of r.endpoints) {
       out.push(
-        `  ${e.path}`,
+        `  ${e.method} ${e.path}`,
+        `      localização=${e.locations?.join(" | ")||"—"}`,
+        `      origem=${e.source} categoria=${e.kind} externo=${e.external} dinâmico=${e.dynamic} testado=${e.tested}`,
+        `      parâmetros=${e.parameters.join(', ')||'—'} campos=${e.fields.join(', ')||'—'}`,
+        `      headers_esperados=${e.expectedHeaders.join(', ')||'—'} tecnologia=${e.technology?.join(', ')||'—'}`,
+        `      fingerprint=${e.responseKind??'não testado'}`,
+        `      request_schema=${JSON.stringify(e.requestSchema??null)} response_schema=${JSON.stringify(e.responseSchema??null)}`,
         `      status=${e.status} auth=${e.auth} type=${e.contentType || "—"} métodos=${e.methodsAllowed.join(",") || "—"}`,
         `      cors_origin=${e.corsAllowOrigin ?? "—"} credentials=${e.corsAllowCredentials ?? "—"} reflete=${e.corsReflectsOrigin ? "sim" : "não"}`,
         e.dataHints.length ? `      dados: ${e.dataHints.join(", ")}` : "",
@@ -146,7 +152,15 @@ export function buildReportTxt(r: ScanReport): string {
     for (const s of r.secrets) out.push(`  ${s.type}: ${s.masked}  em ${s.location}`);
     out.push("");
   }
-  out.push("Fim do relatório.");
+  for(const [title,list] of [["MÓDULOS DE SEGURANÇA",r.modules],["ENGINES",r.engines]] as const) {
+    if(!list?.length)continue;
+    out.push(LINE,title,LINE);
+    for(const m of list)out.push(`${m.id}: ${m.state} — ${m.reason}`,`  requisições=${m.requests}; confiança dos achados=${m.confidence}%`,`  pré-requisitos: ${m.prerequisites.join('; ')||'—'}`,`  métodos permitidos: ${m.requestsAllowed.join(', ')||'análise passiva'}`,`  evidência: ${m.evidence}`,`  validação: ${m.validation}`,`  confirmação: ${m.confirmation}`,`  severidade: ${m.severity}`,"");
+  }
+  if(r.wordpress)out.push(LINE,"WORDPRESS / ADVISORIES LOCAIS",LINE,JSON.stringify(r.wordpress,null,2),"");
+  if(r.discovery)out.push(LINE,"DISCOVERY / MANIFESTS / SOURCE MAPS / GRAPHQL / WEBSOCKETS",LINE,JSON.stringify(r.discovery,null,2),"");
+  if(r.transport)out.push(LINE,"LIMITES / CACHE / RETRIES",LINE,JSON.stringify(r.transport,null,2),"");
+  out.push("Nenhum comando, shell, extração de banco, brute force ou uso de segredo descoberto foi executado.","Fim do relatório.");
   return out.join("\n");
 }
 

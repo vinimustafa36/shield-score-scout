@@ -15,7 +15,7 @@ export async function runSecurityTests(ctx:SecurityContext, disabled:string[]=[]
     if(why) findings.push(notRun(m.id,m.title,m.title,m.severity,why));
     else {
       try {
-        const out=await (active?ctx.http.capped(m.id==='sqli'?9:6,()=>m.run({...ctx,points:ctx.points.slice(0,1)})):m.run(ctx));
+        const out=await (active?ctx.http.capped(m.id==='sqli'?9:6,()=>m.run(ctx)):m.run(ctx));
         findings.push(...out.findings);falsePositives+=out.falsePositives??0;
         state=out.state??'executed'; reason=out.reason??'inspeção concluída no escopo observado';
         if(active){state='partial';reason='Teste HTTP limitado ao parâmetro de maior prioridade; não equivale a auditoria de todos os parâmetros.';if(ctx.http.stats.requests===start){state='skipped';reason='nenhum controle pôde ser enviado dentro do orçamento';findings.push(notRun(m.id,m.title,m.title,m.severity,reason));}}

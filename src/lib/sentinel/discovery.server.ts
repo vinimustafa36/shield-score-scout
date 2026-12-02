@@ -25,6 +25,7 @@ export function mergeRefs(list: DiscoveryReference[], origin: string): Endpoint[
     const ex = map.get(key);
     if (!ex) { map.set(key, toEndpoint(r, origin)); continue; }
     ex.source = [...new Set([...ex.source.split(' + '), r.source])].slice(0, 5).join(' + ');
+    ex.locations=[...new Set([...(ex.locations??[]),...(r.locations??[])])].slice(0,10);
     ex.parameters = [...new Set([...ex.parameters, ...r.parameters])]; ex.fields = [...new Set([...ex.fields, ...r.fields])];
     ex.expectedHeaders = [...new Set([...ex.expectedHeaders, ...r.expectedHeaders])]; ex.requestSchema = { ...ex.requestSchema, ...r.requestSchema };
     if (ex.kind === 'route' || ex.kind === 'api') ex.kind = r.kind !== 'route' ? r.kind : ex.kind;
@@ -48,7 +49,7 @@ function parseOpenApi(url: string, spec: Record<string, any>, origin: string): D
     const body = op.requestBody?.content?.['application/json']?.schema?.properties ?? params.find((x: any) => x?.in === 'body')?.schema?.properties ?? {};
     const secured = Array.isArray(op.security) ? op.security.length > 0 : Boolean(spec['security']?.length);
     const u = base + p.replace(/\{([^}]+)\}/g, '{$1}');
-    refs.push({ url: u, method: m.toUpperCase(), source: `openapi${secured ? ':auth' : ':sem-security'}`, kind: classifyEndpoint(u), parameters: params.filter((x: any) => x?.name).map((x: any) => x.name), fields: Object.keys(body), expectedHeaders: headers, requestSchema: Object.fromEntries(Object.entries<any>(body).map(([k, v]) => [k, String(v?.type ?? 'unknown')])), dynamic: /\{/.test(p), external: new URL(u.replace(/[{}]/g,'_')).origin !== origin });
+    refs.push({ url: u, method: m.toUpperCase(), locations:[url], source: `openapi${secured ? ':auth' : ':sem-security'}`, kind: classifyEndpoint(u), parameters: params.filter((x: any) => x?.name).map((x: any) => x.name), fields: Object.keys(body), expectedHeaders: headers, requestSchema: Object.fromEntries(Object.entries<any>(body).map(([k, v]) => [k, String(v?.type ?? 'unknown')])), dynamic: /\{/.test(p), external: new URL(u.replace(/[{}]/g,'_')).origin !== origin });
   }
   return refs;
 }
@@ -72,7 +73,7 @@ export async function discover(http: HttpEngine, origin: string, profile: Profil
       const part = batch.slice(i, i + cfg.concurrency);
       const docs = await Promise.all(part.map(u => http.request(u)));
       for (let j = 0; j < part.length; j++) {
-        const u = part[j], d = docs[j]; if (!u || !d) continue; const ignored = 0; analyzed.add(u); if (!d.ok || d.status !== 200 || !isJsLike(d.contentType, d.body)) continue;
+        const u = part[j], d = docs[j]; if (!u || !d) continue; analyzed.add(u); if (!d.ok || d.status !== 200 || !isJsLike(d.contentType, d.body)) continue;
         const cl = classify(d, profile, new URL(u).pathname); if (cl.kind === 'spa-fallback' || cl.kind === 'soft-404') continue;
         bodies.set(u, d.body); if (round > 0) chunksFetched++;
         const a = await analyzeJs(u, d.body, budget); absorb(a, u);
@@ -86,7 +87,7 @@ export async function discover(http: HttpEngine, origin: string, profile: Profil
   const mcands = ['/manifest.json', '/site.webmanifest', '/asset-manifest.json', '/.vite/manifest.json', '/manifest.webmanifest', '/sw.js', '/service-worker.js', '/ngsw.json'];
   
   for (const p of mcands) {
-    if (!http.canAfford(8) ) break;
+    if (!http.canAfford() ) break;
     const d = await http.request(origin + p); if (!d.ok || d.status !== 200) continue;
     const cl = classify(d, profile, p); if (cl.kind !== 'resource') continue;
     if (/\.js$/.test(p) && isJsLike(d.contentType,d.body)) { manifests.add(origin+p); bodies.set(origin+p,d.body); const a = await analyzeJs(origin + p, d.body, budget); absorb(a, origin + p); continue; }

@@ -3,6 +3,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { ChevronDown, Download, Radar, ShieldAlert, ShieldCheck, Loader2 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { EndpointInventory, ModuleInventory } from "@/components/scan-inventory";
+import { ENGINE_IDS, type EngineId, type ScanOptions } from "@/lib/sentinel/types";
 import { scanTarget } from "@/lib/scanner.functions";
 import { downloadReportTxt } from "@/lib/report-txt";
 import type { Finding, FindingStatus, ScanReport, Severity } from "@/lib/scanner-types";
@@ -14,7 +18,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Escaneie qualquer site: arquivos expostos, cabeçalhos, CORS, cookies, painéis admin e endpoints, com evidência e confiança.",
+          "Analise sites autorizados: arquivos expostos, cabeçalhos, CORS, cookies, painéis admin e endpoints, com evidência e confiança.",
       },
       { property: "og:title", content: "Sentinela — Scanner de vulnerabilidades web" },
       {
@@ -63,6 +67,7 @@ function Index() {
   const [report, setReport] = useState<ScanReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSafe, setShowSafe] = useState(false);
+  const [options, setOptions] = useState<ScanOptions>({});
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -71,7 +76,7 @@ function Index() {
     setError(null);
     setReport(null);
     try {
-      const r = JSON.parse(await scan({ data: { target } })) as ScanReport;
+      const r = JSON.parse(await scan({ data: { target, options } })) as ScanReport;
       if (r.error) setError(r.error);
       setReport(r);
     } catch (err) {
@@ -115,18 +120,20 @@ function Index() {
             disabled={loading}
           />
         </div>
-        <button
+        <Button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-8 py-4 font-mono font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
+          className="h-auto inline-flex items-center justify-center gap-2 rounded-md bg-primary px-8 py-4 font-mono font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}
           {loading ? "Escaneando…" : "Escanear"}
-        </button>
+        </Button>
       </form>
       <p className="mt-2 font-mono text-xs text-muted-foreground">
         Use apenas em sites que você tem autorização para testar.
       </p>
+
+      <ScanSettings options={options} setOptions={setOptions} disabled={loading} />
 
       {loading && (
         <section className="mt-10 rounded-md border bg-card p-6 font-mono text-sm">
@@ -149,20 +156,21 @@ function Index() {
 
       {report && !report.error && (
         <section className="mt-12 space-y-8">
-          <button
+          <Button
+            variant="outline"
             onClick={() => downloadReportTxt(report)}
             className="inline-flex items-center gap-2 rounded-md border border-primary/50 px-5 py-3 font-mono text-sm text-primary transition hover:bg-primary/10"
           >
             <Download className="h-4 w-4" /> Baixar relatório completo (.txt)
-          </button>
+          </Button>
           <Surface report={report} />
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-md border bg-card p-5 md:col-span-1">
-              <div className="font-mono text-xs text-muted-foreground">SCORE</div>
+              <div className="font-mono text-xs text-muted-foreground">SECURITY SCORE</div>
               <div
                 className={`text-5xl font-bold ${report.score >= 80 ? "text-safe" : report.score >= 50 ? "text-medium" : "text-critical"}`}
               >
-                {report.score}
+                {report.engines?.some(e=>e.id==="RiskEngine"&&e.state==="disabled")?"—":report.score}
               </div>
               <div className="font-mono text-xs text-muted-foreground">
                 {(report.durationMs / 1000).toFixed(1)}s
@@ -197,7 +205,7 @@ function Index() {
           )}
 
           <div>
-            <h2 className="mb-3 flex items-center gap-2 text-xl font-bold">
+            <h2 className="mb-3 h-auto max-w-full flex-wrap whitespace-normal justify-start items-center gap-2 text-left text-lg font-bold">
               <ShieldAlert className="h-5 w-5 text-critical" /> Achados ({issues?.length ?? 0})
             </h2>
             {issues?.length === 0 && (
@@ -209,33 +217,22 @@ function Index() {
           </div>
 
           <div>
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setShowSafe((v) => !v)}
-              className="mb-3 flex items-center gap-2 text-xl font-bold"
+              className="mb-3 h-auto max-w-full flex-wrap whitespace-normal justify-start items-center gap-2 text-left text-lg font-bold"
             >
-              <ShieldCheck className="h-5 w-5 text-safe" /> Verificações sem problema (
+              <ShieldCheck className="h-5 w-5 text-safe" /> Protegidos e testes não realizados (
               {safe?.length ?? 0})
               <ChevronDown className={`h-4 w-4 transition ${showSafe ? "rotate-180" : ""}`} />
-            </button>
+            </Button>
             {showSafe && (
               <div className="space-y-2">{safe?.map((f) => <FindingCard key={f.test} f={f} />)}</div>
             )}
           </div>
 
-          {report.discoveredEndpoints.length > 0 && (
-            <div className="rounded-md border bg-card p-5">
-              <h2 className="mb-3 font-mono text-sm text-primary">
-                // endpoints descobertos no HTML/JS ({report.discoveredEndpoints.length})
-              </h2>
-              <div className="flex flex-wrap gap-2 font-mono text-xs">
-                {report.discoveredEndpoints.map((e) => (
-                  <span key={e} className="rounded border bg-muted px-2 py-1">
-                    {e}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          <EndpointInventory report={report} />
+          <ModuleInventory report={report} />
         </section>
       )}
     </main>
@@ -244,7 +241,7 @@ function Index() {
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded border bg-background px-3 py-2">
+    <div className="px-3 py-2">
       <div className="text-lg font-semibold">{value}</div>
       <div className="text-muted-foreground">{label}</div>
     </div>
@@ -259,18 +256,21 @@ function Surface({ report }: { report: ScanReport }) {
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-md border bg-card p-5">
           <div className="font-mono text-xs text-muted-foreground">COVERAGE SCORE</div>
-          <div className="text-5xl font-bold text-primary">{c.coverageScore}</div>
+          <div className="text-5xl font-bold text-primary">{c.coverageScore}%</div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Independente do score de segurança: indica quanto do site foi efetivamente examinado.
+            Cobertura dos módulos: completo = 1, parcial = 0,5. Não representa todo o site.
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-2 rounded-md border bg-card p-5 font-mono text-xs">
+        <div className="grid grid-cols-2 gap-2 border-y py-5 font-mono text-xs sm:grid-cols-3">
           <Stat label="páginas" value={c.pagesCrawled} />
           <Stat label="scripts" value={c.scriptsAnalyzed} />
           <Stat label="endpoints" value={c.endpointsFound} />
           <Stat label="APIs testadas" value={c.endpointsTested} />
           <Stat label="requisições" value={`${c.requestsMade}/${c.requestBudget}`} />
           <Stat label="FP descartados" value={c.falsePositivesDiscarded} />
+          <Stat label="módulos executados/parciais" value={c.testsExecuted} />
+          <Stat label="módulos não executados" value={c.testsSkipped} />
+          <Stat label="tecnologias" value={report.technologies.length} />
         </div>
       </div>
       {report.technologies.length > 0 && (
@@ -284,23 +284,6 @@ function Surface({ report }: { report: ScanReport }) {
               </span>
             ))}
           </div>
-        </div>
-      )}
-      {report.endpoints.length > 0 && (
-        <div className="overflow-auto rounded-md border bg-card p-5">
-          <h2 className="mb-3 font-mono text-sm text-primary">// APIs testadas</h2>
-          <table className="w-full font-mono text-xs">
-            <tbody>
-              {report.endpoints.map((e) => (
-                <tr key={e.url} className="border-t">
-                  <td className="py-1 pr-3">{e.path}</td>
-                  <td className="pr-3">{e.status}</td>
-                  <td className="pr-3">{e.auth}</td>
-                  <td className="pr-3">{e.corsReflectsOrigin ? "CORS reflete" : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       )}
       <ul className="list-disc pl-5 text-xs text-muted-foreground">
@@ -325,20 +308,22 @@ function FindingCard({ f }: { f: Finding }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="rounded-md border bg-card">
-      <button
+      <Button
+        variant="ghost"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-3 p-4 text-left"
+        className="h-auto flex w-full flex-wrap items-center gap-3 whitespace-normal p-4 text-left"
       >
         <span className={`rounded border px-2 py-0.5 font-mono text-[10px] ${STATUS_STYLE[f.status]}`}>
           {f.status}
         </span>
-        <span className="flex-1 font-medium">{f.title}</span>
+        <span className="min-w-32 flex-1 break-words font-medium">{f.title}</span>
         <span className={`hidden font-mono text-xs uppercase md:inline ${SEV_STYLE[f.severity]}`}>
           {f.severity}
         </span>
         <span className="font-mono text-xs text-muted-foreground">{f.confidence}%</span>
         <ChevronDown className={`h-4 w-4 transition ${open ? "rotate-180" : ""}`} />
-      </button>
+      </Button>
       {open && (
         <div className="space-y-3 border-t p-4 text-sm">
           <p className="text-muted-foreground">{f.description}</p>
@@ -359,4 +344,19 @@ function FindingCard({ f }: { f: Finding }) {
       )}
     </div>
   );
+}
+
+function ScanSettings({options,setOptions,disabled}:{options:ScanOptions;setOptions:(v:ScanOptions)=>void;disabled:boolean}) {
+  const toggle=(id:EngineId,checked:boolean)=>setOptions({...options,engines:{...options.engines,[id]:checked}});
+  return <details className="mt-5 border-y py-4">
+    <summary className="cursor-pointer font-mono text-sm text-muted-foreground">Limites e engines</summary>
+    <div className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+      {ENGINE_IDS.map(id=><label key={id} className="flex min-w-0 items-center justify-between gap-3 text-xs"><span className="break-words font-mono">{id}</span><Switch aria-label={id} checked={id!=="BrowserAdapter"&&(options.engines?.[id]??true)} disabled={disabled||id==="BrowserAdapter"} onCheckedChange={v=>toggle(id,v)} /></label>)}
+    </div>
+    <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {([['requestBudget','Requisições',160,20,220],['maxPages','Páginas',24,1,40],['maxScripts','JavaScripts',24,1,40],['maxDepth','Profundidade',4,1,6]] as const).map(([key,label,value,min,max])=><label key={key} className="text-xs text-muted-foreground">{label}<input aria-label={label} type="number" min={min} max={max} disabled={disabled} value={options[key]??value} onChange={e=>{const n=Number(e.target.value);setOptions({...options,[key]:Math.max(min,Math.min(max,Number.isFinite(n)?n:value))});}} className="mt-2 block w-full rounded-md border bg-background px-3 py-2 text-foreground" /></label>)}
+    </div>
+    <p className="mt-4 text-xs text-muted-foreground">Navegador e contas de teste desativados. Nenhuma senha é solicitada ou armazenada.</p>
+    {(options.engines?.EvidenceValidator===false||options.engines?.FalsePositiveEngine===false||options.engines?.SiteProfiler===false)&&<p className="mt-3 text-xs text-medium">Sem baseline ou validação, apenas descoberta; alertas são suprimidos.</p>}
+  </details>;
 }

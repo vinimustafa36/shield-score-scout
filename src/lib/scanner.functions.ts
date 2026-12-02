@@ -1,10 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { ENGINE_IDS } from "./sentinel/types";
 
 const inputSchema = z.object({
   target: z.string().trim().min(3).max(300),
   options: z.object({
-    engines: z.record(z.boolean()).optional(),
+    engines: z.record(z.enum(ENGINE_IDS),z.boolean()).optional(),
     requestBudget: z.number().int().min(20).max(220).optional(),
     maxPages: z.number().int().min(1).max(40).optional(),
     maxScripts: z.number().int().min(1).max(40).optional(),

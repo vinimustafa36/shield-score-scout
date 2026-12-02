@@ -4,7 +4,7 @@ import type { DiscoveryReference } from './types';
 import { classifyEndpoint, extractParams } from './classify-endpoint';
 import { detectSensitive } from './sensitive-data';
 
-type Node = { type: string; start: number; end: number; value?: any; name?: any; quasis?: any; expressions?: any; operator?: any; left?: any; right?: any; property?: any; callee?: any; arguments?: any; properties?: any; key?: any; object?: any };
+type Node = { type: string; start: number; end: number; value?: any; name?: any; quasis?: any; expressions?: any; operator?: any; left?: any; right?: any; property?: any; callee?: any; arguments?: any; properties?: any; key?: any; object?: any; id?: any; init?: any };
 export type JsAnalysis = { references: DiscoveryReference[]; chunks: string[]; sourceMap: string | null; graphql: { name: string; type: string; fields: string[] }[]; websockets: string[]; secrets: Awaited<ReturnType<typeof detectSensitive>>; parser: 'ast' | 'regex-only' };
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request'];
 const CLIENT_NAME = /axios|http|api|client|request|fetcher|ky|instance|service|\$|superagent|got|ofetch|\$fetch|xhr|ajax|trpc|supabase/i;
@@ -55,9 +55,10 @@ export async function analyzeJs(url: string, code: string, budget = new AstBudge
   const add = (raw: string | null, p: Partial<DiscoveryReference> & { source: string }) => {
     if (!raw) return; const c = cleanUrl(raw, url); if (!c) return;
     if (STATIC_EXT.test(c.url) && !/\.(?:json)$/i.test(new URL(c.url.replace(/[{}]/g, '_')).pathname)) return;
-    const method = (p.method ?? 'GET').toUpperCase(); const key = `${method} ${c.url}`;
+    if(p.source==='js:string'&&[...refs.values()].some(r=>r.url===c.url))return;
+    const method = (p.method ?? (p.source==='js:string'?'UNKNOWN':'GET')).toUpperCase(); const key = `${method} ${c.url}`;
     const ex = refs.get(key); const { parameters, dynamic } = extractParams(c.url);
-    const merged: DiscoveryReference = { url: c.url, method, source: p.source, kind: p.kind ?? classifyEndpoint(c.url), parameters: [...new Set([...(ex?.parameters ?? []), ...parameters, ...(p.parameters ?? [])])], fields: [...new Set([...(ex?.fields ?? []), ...(p.fields ?? [])])], expectedHeaders: [...new Set([...(ex?.expectedHeaders ?? []), ...(p.expectedHeaders ?? [])])], requestSchema: { ...(ex?.requestSchema ?? {}), ...(p.requestSchema ?? {}) }, dynamic, external: c.external };
+    const merged: DiscoveryReference = { url: c.url, method, source: ex?.source ?? p.source, kind: p.kind ?? classifyEndpoint(c.url), parameters: [...new Set([...(ex?.parameters ?? []), ...parameters, ...(p.parameters ?? [])])], fields: [...new Set([...(ex?.fields ?? []), ...(p.fields ?? [])])], expectedHeaders: [...new Set([...(ex?.expectedHeaders ?? []), ...(p.expectedHeaders ?? [])])], requestSchema: { ...(ex?.requestSchema ?? {}), ...(p.requestSchema ?? {}) }, dynamic, external: c.external };
     refs.set(key, merged);
   };
   let parser: JsAnalysis['parser'] = 'regex-only';
@@ -65,37 +66,44 @@ export async function analyzeJs(url: string, code: string, budget = new AstBudge
   if (budget.take(slice.length)) {
     try {
       const ast = acorn.parse(slice, { ecmaVersion: 'latest', sourceType: 'module' } as never) as unknown as Node; parser = 'ast';
+      const bindings=new Map<string,string>(), bases=new Map<string,string>();
+      const val=(n:Node|undefined):string|null=>{const v=str(n);return v===null?null:v.replace(/\{([^}]+)\}/g,(m,k:string)=>bindings.get(k)??m);};
+      for(let pass=0;pass<3;pass++) walk.simple(ast as never,{
+        VariableDeclarator:(raw:unknown)=>{const n=raw as Node;if(n.id?.type!=='Identifier')return;const v=val(n.init);if(v!==null&&!v.includes('{'))bindings.set(n.id.name,v);
+          if(n.init?.type==='CallExpression'&&n.init.callee?.property?.name==='create') {const base=val(prop(n.init.arguments?.[0],'baseURL'));if(base&&!base.includes('{'))bases.set(n.id.name,base);}
+        }
+      } as never);
       const visit = (node: Node) => {
         const callee = node.callee as Node; const args = node.arguments as Node[];
         if (!callee || !args) return;
         const calleeName = callee.type === 'Identifier' ? callee.name : callee.type === 'MemberExpression' ? callee.property?.name ?? '' : '';
         const objName = callee.type === 'MemberExpression' ? name(callee.object) : '';
         if (callee.type === 'Identifier' && /^(?:fetch|\$fetch|ofetch|ky)$/.test(callee.name) || (callee.type === 'MemberExpression' && /^(?:fetch)$/.test(callee.property?.name) && /window|self|globalThis/.test(objName))) {
-          const opt = args[1]; const m = str(prop(opt, 'method')) ?? 'GET'; const h = prop(opt, 'headers'); const b = bodyFields(prop(opt, 'body') ?? prop(opt, 'json'));
-          add(str(args[0]), { source: 'js:fetch', method: m, expectedHeaders: objectKeys(h), fields: b.fields, requestSchema: b.schema });
+          const opt = args[1]; const m = val(prop(opt, 'method')) ?? 'GET'; const h = prop(opt, 'headers'); const b = bodyFields(prop(opt, 'body') ?? prop(opt, 'json'));
+          add(val(args[0]), { source: 'js:fetch', method: m, expectedHeaders: objectKeys(h), fields: b.fields, requestSchema: b.schema });
         } else if (callee.type === 'MemberExpression' && HTTP_METHODS.includes(calleeName) && CLIENT_NAME.test(objName) && args[0]) {
-          const urlArg = str(args[0]);
+          let urlArg = val(args[0]); const base=bases.get(objName); if(urlArg&&base&&!/^(?:https?:)?\/\//.test(urlArg))urlArg=base.replace(/\/$/,'')+'/'+urlArg.replace(/^\//,'');
           if (urlArg && /axios|\$|http|api|client|ky|request/i.test(objName + calleeName)) {
             const cfg = calleeName === 'get' || calleeName === 'delete' || calleeName === 'head' ? args[1] : args[2];
             const b = calleeName === 'get' || calleeName === 'delete' || calleeName === 'head' ? { fields: objectKeys(prop(cfg, 'params')), schema: {} } : bodyFields(args[1]);
-            add(urlArg, { source: /axios/i.test(objName) ? 'js:axios' : 'js:http-client', method: calleeName === 'request' ? str(prop(args[1], 'method')) ?? 'GET' : calleeName, expectedHeaders: objectKeys(prop(cfg, 'headers')), fields: b.fields, parameters: objectKeys(prop(cfg, 'params')), requestSchema: b.schema });
+            add(urlArg, { source: /axios/i.test(objName) ? 'js:axios' : 'js:http-client', method: calleeName === 'request' ? val(prop(args[1], 'method')) ?? 'GET' : calleeName, expectedHeaders: objectKeys(prop(cfg, 'headers')), fields: b.fields, parameters: objectKeys(prop(cfg, 'params')), requestSchema: b.schema });
           }
         } else if (callee.type === 'Identifier' && /^axios$/.test(callee.name) && args[0]) {
-          if (args[0].type === 'ObjectExpression') add(str(prop(args[0], 'url')), { source: 'js:axios', method: str(prop(args[0], 'method')) ?? 'GET', expectedHeaders: objectKeys(prop(args[0], 'headers')), fields: bodyFields(prop(args[0], 'data')).fields });
-          else add(str(args[0]), { source: 'js:axios', method: str(prop(args[1], 'method')) ?? 'GET' });
+          if (args[0].type === 'ObjectExpression') add(val(prop(args[0], 'url')), { source: 'js:axios', method: val(prop(args[0], 'method')) ?? 'GET', expectedHeaders: objectKeys(prop(args[0], 'headers')), fields: bodyFields(prop(args[0], 'data')).fields });
+          else add(val(args[0]), { source: 'js:axios', method: val(prop(args[1], 'method')) ?? 'GET' });
         } else if (callee.type === 'MemberExpression' && calleeName === 'open' && args.length >= 2) {
-          const m = str(args[0]); if (m && /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(m)) add(str(args[1]), { source: 'js:xhr', method: m });
+          const m = val(args[0]); if (m && /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(m)) add(val(args[1]), { source: 'js:xhr', method: m });
         } else if (callee.type === 'MemberExpression' && calleeName === 'ajax' && /\$|jQuery/.test(objName) && args[0]) {
-          const o = args[0]; if (o.type === 'ObjectExpression') add(str(prop(o, 'url')), { source: 'js:jquery-ajax', method: str(prop(o, 'type')) ?? str(prop(o, 'method')) ?? 'GET', fields: objectKeys(prop(o, 'data')) });
+          const o = args[0]; if (o.type === 'ObjectExpression') add(val(prop(o, 'url')), { source: 'js:jquery-ajax', method: val(prop(o, 'type')) ?? val(prop(o, 'method')) ?? 'GET', fields: objectKeys(prop(o, 'data')) });
         }
       };
       walk.simple(ast as never, {
         CallExpression: (n: unknown) => visit(n as Node),
         NewExpression: (n: unknown) => {
           const node = n as Node; const cname = node.callee?.name;
-          if (cname === 'WebSocket' || cname === 'EventSource') { const v = str(node.arguments[0]); if (v) { websockets.add(v); add(v, { source: `js:${cname}`, kind: 'websocket', method: 'GET' }); } }
-          if (cname === 'URL' && node.arguments[0]) add(str(node.arguments[0]), { source: 'js:url' });
-          if (cname === 'Request' && node.arguments[0]) add(str(node.arguments[0]), { source: 'js:request', method: str(prop(node.arguments[1], 'method')) ?? 'GET' });
+          if (cname === 'WebSocket' || cname === 'EventSource') { const v = val(node.arguments[0]); if (v) { websockets.add(v); add(v, { source: `js:${cname}`, kind: 'websocket', method: 'GET' }); } }
+          if (cname === 'URL' && node.arguments[0]) add(val(node.arguments[0]), { source: 'js:url' });
+          if (cname === 'Request' && node.arguments[0]) add(val(node.arguments[0]), { source: 'js:request', method: val(prop(node.arguments[1], 'method')) ?? 'GET' });
         },
       } as never);
     } catch { parser = 'regex-only'; }
@@ -126,5 +134,5 @@ export async function analyzeJs(url: string, code: string, budget = new AstBudge
   const wp = code.match(/\.u\s*=\s*\w+\s*=>\s*["']([^"']*)["']\s*\+\s*\w+\s*\+\s*["']([^"']*)["']\s*\+\s*(?:\{([^}]{0,6000})\})?/);
   if (wp) { const hashes = wp[3] ? [...wp[3].matchAll(/(["']?[\w-]+["']?)\s*:\s*["']([\w]+)["']/g)] : []; for (const [, id, h] of hashes) chunks.add(`${wp[1]}${String(id).replace(/["']/g, '')}${wp[2]?.replace(/\..*$/, '.')}${h}.js`.replace(/\.\./g, '.')); }
   const sm = code.slice(-600).match(/\/\/[#@]\s*sourceMappingURL=([^\s]+)/);
-  return { references: [...refs.values()], chunks: [...chunks].slice(0, 80), sourceMap: sm?.[1] ?? null, graphql: gql, websockets: [...websockets], secrets: await detectSensitive(code, url), parser };
+  return { references: [...refs.values()].map(r=>({...r,locations:[url]})), chunks: [...chunks].slice(0, 80), sourceMap: sm?.[1] ?? null, graphql: gql, websockets: [...websockets], secrets: await detectSensitive(code, url), parser };
 }

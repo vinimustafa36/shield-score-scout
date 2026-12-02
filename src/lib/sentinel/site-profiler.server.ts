@@ -3,8 +3,8 @@ import type { Profile } from './types';
 import { isHtml, normalizeBody, similarity } from './false-positive.server';
 
 const rnd = () => Math.random().toString(36).slice(2, 10);
-export async function profileSite(http: HttpEngine, origin: string): Promise<Profile> {
-  const root = await http.request(origin + '/');
+export async function profileSite(http: HttpEngine, origin: string, entryUrl=origin+'/'): Promise<Profile> {
+  const root = await http.request(entryUrl);
   if (!root.ok) return { root, misses: [], login: null, spa: false };
   const r = rnd();
   const [html, json, nested] = await Promise.all([http.request(`${origin}/sentinela-${r}`), http.request(`${origin}/sentinela-${r}.json`), http.request(`${origin}/api/sentinela-${r}/x`)]);

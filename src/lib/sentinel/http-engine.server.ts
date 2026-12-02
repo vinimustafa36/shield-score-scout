@@ -79,7 +79,7 @@ export class HttpEngine {
     if (this.sensitiveResources.has(u.origin+u.pathname) && method !== 'OPTIONS' && method !== 'HEAD') { this.stats.blocked++; return emptyDoc(url,url,[],Date.now(),'Coleta adicional interrompida: possível dado sensível.'); }
     if (/\/(?:logout|signout|delete|destroy|remove|execute|exec|purge|truncate|unsubscribe)(?:[/.]|$)/i.test(u.pathname) || [...u.searchParams].some(([k,v])=>/^(?:action|do|cmd|task)$/i.test(k)&&/delete|drop|remove|exec|logout|update|purge/i.test(v))) { this.stats.blocked++; return emptyDoc(url,url,[],Date.now(),'Ação potencialmente mutável bloqueada.'); }
     if (!['GET','HEAD','OPTIONS','POST'].includes(method)) { this.stats.blocked++; return emptyDoc(url,url,[],Date.now(),'Método não permitido.'); }
-    if (method === 'POST' && !init.safePost) { this.stats.blocked++; return emptyDoc(url, url, [], Date.now(), 'POST bloqueado: marque explicitamente como seguro.'); }
+    if (method === 'POST' && (!init.safePost || init.body !== JSON.stringify({query:'query Sentinela { __typename }'}))) { this.stats.blocked++; return emptyDoc(url, url, [], Date.now(), 'POST bloqueado: somente consulta GraphQL __typename inofensiva é permitida.'); }
     const key = `${method} ${url} ${JSON.stringify(init.headers ?? {})} ${init.body ?? ''} ${init.followRedirects !== false} ${Boolean(init.anonymous)}`;
     const cached = init.cache !== false ? this.cache.get(key) : undefined; if (cached) { this.stats.cacheHits++; return cached; }
     const running = this.inflight.get(key); if (running) { this.stats.deduped++; return running; }
@@ -94,6 +94,9 @@ export class HttpEngine {
       try {
         for (let hop = 0; hop <= 5; hop++) {
           const u = assertPublicUrl(current); origin ||= u.origin;
+          if(u.hostname.replace(/^www\./,'')!==new URL(this.targetOrigin).hostname.replace(/^www\./,''))throw new Error('Redirect fora do escopo bloqueado.');
+          if (/\/(?:logout|signout|delete|destroy|remove|execute|exec|purge|truncate|unsubscribe)(?:[/.]|$)/i.test(u.pathname) || [...u.searchParams].some(([k,v])=>/^(?:action|do|cmd|task)$/i.test(k)&&/delete|drop|remove|exec|logout|update|purge/i.test(v))) throw new Error('Redirect para ação mutável bloqueado.');
+          if(this.sensitiveResources.has(u.origin+u.pathname)&&method!=='OPTIONS'&&method!=='HEAD')throw new Error('Coleta adicional de dados sensíveis bloqueada.');
           if (!this.dnsChecked.has(u.hostname)) { await validatePublicDns(u.hostname, this.fetcher); this.dnsChecked.add(u.hostname); }
           if (!this.canAfford()) { this.stats.budgetExhausted = true; return emptyDoc(url, current, chain, started, 'orçamento esgotado'); }
           this.stats.requests++;
@@ -101,9 +104,9 @@ export class HttpEngine {
           const cookie = !init.anonymous ? this.jar.header(current) : null; if (cookie) headers['cookie'] = cookie;
           if (init.anonymous) { delete headers['cookie']; delete headers['authorization']; }
           const res = await this.fetcher(current, { method: hop === 0 ? method : 'GET', headers, body: hop === 0 ? init.body ?? null : null, redirect: 'manual', signal: AbortSignal.timeout(this.config.timeoutMs) });
-          const sc = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+          const sc = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? (res.headers.get('set-cookie') ? [res.headers.get('set-cookie') ?? ''] : []);
           if (!init.anonymous) this.jar.update(sc, current);
-          const loc = res.headers['get']('location');
+          const loc = res.headers.get('location');
           if (res.status >= 300 && res.status < 400 && loc && hop < 5 && init.followRedirects !== false) {
             const next = new URL(loc, current).toString(); chain.push({ status: res.status, location: loc });
             if (new URL(next).hostname.replace(/^www\./, '') !== new URL(this.targetOrigin).hostname.replace(/^www\./, '')) { return await this.finish(res, url, current, chain, started, sc, method === 'HEAD'); }
@@ -121,9 +124,11 @@ export class HttpEngine {
     return emptyDoc(url, current, chain, started, 'falha inesperada');
   }
   private async finish(res: Response, url: string, finalUrl: string, chain: HttpDocument['redirectChain'], started: number, cookies: string[], head: boolean): Promise<HttpDocument> {
-    const headers: Record<string, string> = {}; res.headers['forEach']((v, k) => { headers[k.toLowerCase()] = v; });
-    const ct = headers['content-type'] ?? ''; const binary = /image|font|video|audio|zip|octet-stream|pdf/i.test(ct) && !/json|xml|text/i.test(ct);
-    const { text, truncated } = head ? { text: '', truncated: false } : binary ? await readBounded(res, 2048, 'latin1') : await readBounded(res, this.config.maxBodyBytes);
+    const headers: Record<string, string> = {}; res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+    const ct = headers['content-type'] ?? '';
+    const metadata = /\.map(?:\?|$)|openapi|swagger|api-docs|manifest|\/wp-json\/?$/i.test(finalUrl);
+    const limit = /json/.test(ct)&&!metadata ? Math.min(this.config.maxBodyBytes,16384):this.config.maxBodyBytes; const binary = /image|font|video|audio|zip|octet-stream|pdf/i.test(ct) && !/json|xml|text/i.test(ct);
+    const { text, truncated } = head ? { text: '', truncated: false } : binary ? await readBounded(res, 2048, 'latin1') : await readBounded(res, limit);
     if (head) await res.body?.cancel();
     const title = text.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1]?.trim() ?? null;
     return { requestedUrl: url, finalUrl, status: res.status, redirectChain: chain, headers, contentType: ct, contentLength: headers['content-length'] ? Number(headers['content-length']) : null, receivedBytes: text.length, cookies, server: headers['server'] ?? null, technology: [], bodyHash: await sha256(text), bodyPreview: text.slice(0, 300), htmlTitle: title, isLoginPage: detectLoginPage(finalUrl, text, ct), elapsedMs: Date.now() - started, body: text, ok: true, truncated };
