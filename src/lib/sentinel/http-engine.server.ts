@@ -60,7 +60,12 @@ export class HttpEngine {
   markSensitive(url:string) { const u=new URL(url); this.sensitiveResources.add(u.origin+u.pathname); for(const [k,d] of this.cache) if(new URL(d.requestedUrl).origin+new URL(d.requestedUrl).pathname === u.origin+u.pathname) this.cache.delete(k); }
   private jar = new CookieJar(); private cache = new Map<string, HttpDocument>(); private inflight = new Map<string, Promise<HttpDocument>>();
   cap: number | null = null; private active = 0; private waiters: (() => void)[] = []; private nextAt = 0; private dnsChecked = new Set<string>(); private deadline: number;
-  constructor(readonly config: ScanConfig, private fetcher: typeof fetch = fetch, readonly targetOrigin: string) { this.deadline = Date.now() + config.maxDurationMs; }
+  constructor(readonly config: ScanConfig, private fetcher: typeof fetch = fetch, readonly targetOrigin: string) {
+    // Workers fetch requires its global receiver, even when injected and called as an engine method.
+    // Reuse the bound transport for both DNS validation and target requests.
+    this.fetcher = fetcher.bind(globalThis);
+    this.deadline = Date.now() + config.maxDurationMs;
+  }
   canAfford(n = 1) { const lim = this.cap === null ? this.config.requestBudget : Math.min(this.cap, this.config.requestBudget); return this.stats.requests + n <= lim && Date.now() < this.deadline; }
   /** Limits how many requests a phase may spend so later phases keep a reserve. */
   async capped<T>(max: number, fn: () => Promise<T>): Promise<T> { const prev = this.cap; this.cap = Math.min(this.stats.requests + max, prev ?? Infinity); try { return await fn(); } finally { this.cap = prev; } }

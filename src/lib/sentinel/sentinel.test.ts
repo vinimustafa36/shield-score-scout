@@ -49,6 +49,25 @@ function site(){return fake((u,init)=> {
 });}
 
 describe('Scanner transport safety',()=>{
+  it('preserves the global receiver for Worker fetch during DNS, requests and redirects',async()=>{
+    const calls:string[]=[];
+    const workerFetch:typeof fetch=async function(this:unknown,input,init={}) {
+      if(this!==globalThis)throw new TypeError('Illegal invocation: function called with incorrect `this` reference.');
+      const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
+      calls.push(url.href);
+      if(url.hostname==='cloudflare-dns.com')return Response.json({Answer:[{type:1,data:'93.184.216.34'}]});
+      if(url.pathname==='/start')return new Response(null,{status:302,headers:{location:'/complete'}});
+      return html('completed scan transport');
+    };
+    const http=new HttpEngine(config(),workerFetch,ORIGIN);
+    const result=await http.request(ORIGIN+'/start');
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(200);
+    expect(result.finalUrl).toBe(ORIGIN+'/complete');
+    expect(calls.filter(url=>new URL(url).hostname==='cloudflare-dns.com')).toHaveLength(2);
+    expect(calls.filter(url=>new URL(url).origin===ORIGIN)).toEqual([ORIGIN+'/start',ORIGIN+'/complete']);
+    expect(http.stats.retries).toBe(0);
+  });
   it('rejects private/reserved URLs, credentials, non-HTTP and custom ports',()=>{
     for(const url of ['http://127.0.0.1','http://10.0.0.1','http://169.254.169.254','http://172.16.1.1','http://192.168.1.1','http://[::1]','http://localhost','http://0x7f000001','https://user:password@example.com','file:///etc/passwd','https://example.com:8080'])expect(()=>assertPublicUrl(url)).toThrow();
     expect(assertPublicUrl('https://example.com').origin).toBe('https://example.com');
