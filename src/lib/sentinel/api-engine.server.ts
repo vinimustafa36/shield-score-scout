@@ -5,6 +5,7 @@ import { classify, isHtml } from './false-positive.server';
 import { schemaOf } from './discovery.server';
 import { detectSensitive } from './sensitive-data';
 import { validate } from './evidence-validator.server';
+import { privacyProof } from './privacy-proof';
 
 const EVIL = 'https://evil-sentinela-test.example';
 const PRIORITY: Record<string, number> = { admin: 0, debug: 1, user: 2, auth: 3, payment: 4, 'password-reset': 5, upload: 6, file: 7, api: 8, webhook: 9, graphql: 10, websocket: 20, route: 30 };
@@ -36,14 +37,14 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
     if (get && cl.kind === 'resource') {
       const j = /json/i.test(d.contentType) || /^\s*[\[{]/.test(d.body) ? jsonOf(d.body) : undefined;
       if (j !== undefined) { e.responseSchema = schemaOf(j); const n = recordCount(j); if (n !== null) e.dataHints.push(`${n} registros na primeira resposta`); }
-      const samples = await detectSensitive(d.body.slice(0, 60000), url); sens.push(...samples.map(s => ({ ...s, location: url })));
+      const samples = await detectSensitive(d.body.slice(0, 60000), url); sens.push(...samples);
       for (const k of Object.keys(e.responseSchema ?? {})) if (SENSITIVE_FIELD.test(k)) e.dataHints.push(`campo sensível: ${k}`);
       if (samples.length) e.dataHints.push(...samples.map(s => `${s.type} detectado (mascarado)`));
       e.sample = e.responseSchema; // nunca guardamos o corpo: apenas o schema e amostras mascaradas
       const nonHtml = !isHtml(d);
       const privileged = ['admin', 'user', 'payment', 'debug', 'file', 'upload'].includes(e.kind);
       const hardSecret = samples.some(s => ['JWT', 'API key', 'credencial', 'chave privada', 'token'].includes(s.type));
-      const pii = samples.some(s => ['email', 'CPF', 'telefone', 'endereço', 'dados financeiros', 'dados médicos'].includes(s.type));
+      const pii = samples.some(s => ['email', 'CPF', 'telefone', 'endereço', 'dados financeiros', 'dados médicos', 'dados de usuários'].includes(s.type));
       const sensitiveFields = Object.keys(e.responseSchema ?? {}).filter(k => SENSITIVE_FIELD.test(k) && !/^(?:role|session)$/i.test(k));
       const n = Array.isArray(j) ? j.length : recordCount(j) ?? 0;
       if (samples.length) http.markSensitive(url);
@@ -51,7 +52,7 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
       const reproduced = again ? again.status === d.status && Object.keys(schemaOf(jsonOf(again.body))).join(',')===Object.keys(e.responseSchema??{}).join(',') : undefined;
       const v = validate({
         test: `api_unauthenticated_${e.method}_${new URL(url).pathname}`, title: `API ${e.kind} acessível sem autenticação: ${e.path}`, category: 'API', severity: e.kind === 'admin' || hardSecret ? 'high' : 'medium',
-        description: 'Endpoint de função sensível respondeu com dados estruturados sem sessão. Dados são classificados e mascarados; o corpo não é armazenado.',
+        description: 'Endpoint respondeu sem sessão com indicadores de função ou dados sensíveis. Valores integralmente omitidos; o corpo não é enviado ao relatório. A política de acesso deve ser validada pelo responsável.',
         reproduction: `GET ${url} sem cookies e sem Authorization`, recommendation: 'Exija autenticação e verifique autorização por objeto no servidor; retorne apenas campos necessários.',
         url, method: 'GET', authRequired: false, impact: 'Possível acesso não autorizado a dados ou funções internas.',
         discovery: `Encontrado via ${e.source}`, testDescription: 'GET sem credenciais; comparação com baseline 404/SPA/login e repetição', baseline: { fallback_status: profile.misses[0]?.status ?? null }, variant: { status: d.status, content_type: d.contentType, bytes: d.receivedBytes }, comparison: { similaridade_fallback: cl.similarityToFallback, tipo: cl.kind },
@@ -63,9 +64,9 @@ export async function probeApis(http: HttpEngine, origin: string, profile: Profi
           { name: 'PII em resposta pública', weight: 20, observed: pii && privileged },
           { name: 'lista com muitos registros', weight: 10, observed: n >= 25 && privileged },
           { name: 'resposta reproduzida', weight: 15, observed: reproduced === true },
-        ], responseKind: cl.kind, reproduced, maxState:'LIKELY',
+        ], responseKind: cl.kind, reproduced, maxState:'LIKELY', extra: samples.length ? { privacy_proof: privacyProof(d, samples) } : {},
       });
-      if (privileged && nonHtml && j !== undefined || hardSecret) { if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); if (v.falsePositive) falsePositives++; }
+      if (privileged && nonHtml && j !== undefined || hardSecret || pii && nonHtml) { if (v.finding.status !== 'NOT_VULNERABLE') findings.push(v.finding); if (v.falsePositive) falsePositives++; }
       if (/actuator|\/env\b|\/heapdump|phpinfo|debug|telescope|_profiler/i.test(url) && (/"propertySources"|"activeProfiles"|"status"\s*:\s*"UP"|PHP Version|Telescope|sf-toolbar/i.test(d.body))) {
         findings.push(validate({ test: `debug_endpoint_${new URL(url).pathname}`, title: `Endpoint de debug/monitoramento exposto: ${e.path}`, category: 'Debug', severity: 'high', description: 'Interface de diagnóstico retornou conteúdo característico, não uma página genérica.', reproduction: `GET ${url}`, recommendation: 'Desative ou restrinja por rede/autenticação.', url, method: 'GET', authRequired: false, discovery: `Encontrado via ${e.source}`, testDescription: 'GET + assinatura específica da tecnologia', signals: [{ name: 'assinatura específica', weight: 60, observed: true, strong: true }, { name: 'resposta distinta do fallback', weight: 30, observed: cl.kind === 'resource' }], responseKind: cl.kind, reproduced: false, maxState:'LIKELY' }).finding);
       }

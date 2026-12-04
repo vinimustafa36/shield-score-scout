@@ -3,6 +3,7 @@ import type { SecurityModule, SecurityContext } from '../security-types';
 import { validate, type Candidate } from '../evidence-validator.server';
 import { classify, isHtml, protectedKind } from '../false-positive.server';
 import { detectSensitive } from '../sensitive-data';
+import { privacyProof } from '../privacy-proof';
 
 function module(id:string, title:string, severity:Severity, run:SecurityModule['run'], meta:Partial<SecurityModule>={}):SecurityModule {
   return {id,title,severity,prerequisites:['resposta HTTP no escopo'],requestsAllowed:[],evidence:'cabeçalhos, estrutura ou assinatura específica; nenhum corpo bruto retido',validation:'baseline → evidência específica → comparação de fallback → validação',confirmation:'prova direta da configuração/exposição; nunca status 200 isolado',maxConfidence:99,skipReason:()=>null,run,...meta};
@@ -53,6 +54,21 @@ const secrets=module('secret-detection','Secret detection','high',async ctx=> {
   const samples=[...ctx.discovery.secrets,...ctx.sensitive].filter(s=>['JWT','API key','credencial','chave privada','token'].includes(s.type));
   return {findings:samples.slice(0,12).map((s,i)=>finding(ctx,{test:'secret_'+i,title:`Possível ${s.type} em recurso público`,category:'Secret detection',severity:'high',description:'Padrão de segredo em código/resposta pública. Pode ser exemplo ou chave publicável; nunca é utilizado, autenticado ou validado contra terceiros.',reproduction:`Inspecione o padrão em ${s.location}`,recommendation:'Confirme se é um segredo real; se for, remova e rotacione.',url:s.location,signals:[{name:'padrão sintático de possível segredo',weight:55,observed:true}],maxState:'SUSPICIOUS',extra:{amostra:s}}))};
 });
+const privateExposure=module('private-data-exposure','Exposição de dados privados','high',async ctx=> {
+  const findings:Finding[]=[];
+  for(const d of ctx.crawl.documents) {
+    const kind=classify(d,ctx.profile,new URL(d.finalUrl).pathname).kind;
+    if(kind!=='resource')continue;
+    const samples=await detectSensitive(d.body.slice(0,16384),d.finalUrl);
+    if(!samples.length)continue;
+    ctx.http.markSensitive(d.finalUrl);
+    // The crawler uses a cookie jar. Never claim its observation was anonymous.
+    const proof={...privacyProof(d,samples),authentication:'não determinada; resposta obtida durante rastreamento HTTP'};
+    const stronger=samples.some(s=>!['email','telefone'].includes(s.type));
+    findings.push(finding(ctx,{test:'private_data_'+new URL(d.finalUrl).pathname,title:'Indicadores de dados sensíveis em resposta acessível',category:'Privacy',severity:stronger?'high':'low',description:'Tipos de dados potencialmente sensíveis encontrados. Contatos públicos, exemplos e dados fictícios não provam acesso indevido. Todos os valores foram omitidos.',reproduction:'O responsável deve verificar a localização em ambiente próprio com dados de teste, sem divulgar valores reais.',recommendation:'Confirme a política de acesso; exija autorização no servidor e minimize os campos retornados.',url:d.finalUrl,signals:[{name:'classificação contextual de dados',weight:55,observed:true}],responseKind:kind,maxState:'SUSPICIOUS',extra:{privacy_proof:proof}}));
+  }
+  return {findings,state:'partial',reason:'Observação limitada de respostas descobertas; não contorna login nem acessa objetos de terceiros.'};
+});
 const sourceMaps=module('source-maps','Source maps','low',async ctx=>({findings:ctx.discovery.sourceMaps.map((s,i)=>finding(ctx,{test:'sourcemap_'+i,title:'Source map público com fontes de aplicação',category:'Source maps',severity:'low',description:'Mapa versão 3 válido; a exposição do mapa é confirmada, não a existência de uma vulnerabilidade no código.',reproduction:`GET ${s.url}`,recommendation:'Não publique sourcesContent em produção ou restrinja acesso.',url:s.url,signals:[{name:'mapa v3 com lista de fontes',weight:95,observed:s.sources>0,strong:s.sources>0}],reproduced:true,extra:{mapa:s}}))}),{skipReason:ctx=>ctx.discovery.sourceMaps.length?null:'nenhum source map válido acessível dentro do orçamento'});
 const listing=module('directory-listing','Directory listing','medium',async ctx=>({findings:ctx.crawl.documents.filter(d=>/<title>Index of \/|Directory listing for/i.test(d.body)&&/Parent Directory|href=["'][^"']+\.[\w]+["']/i.test(d.body)).map(d=>finding(ctx,{test:'listing_'+new URL(d.finalUrl).pathname,title:'Listagem de diretório pública',category:'Directory listing',severity:'medium',description:'Título de índice e links de arquivos característicos de listagem de diretório.',reproduction:`GET ${d.finalUrl}`,recommendation:'Desative autoindex/directory browsing.',url:d.finalUrl,signals:[{name:'índice com links de arquivo',weight:95,observed:true,strong:true}],responseKind:classify(d,ctx.profile).kind,reproduced:true}))}));
 const fileDefinitions: [string,string,RegExp,Severity][]=[
@@ -69,7 +85,7 @@ const sensitiveFiles=module('sensitive-files','Sensitive files / backups','high'
     const kind=classify(d,ctx.profile,path).kind, hit=d.status===200&&re.test(d.body)&&kind==='resource';
     if(!hit)continue;
     const samples=await detectSensitive(d.body,ctx.origin+path);ctx.sensitive.push(...samples);if(samples.length)ctx.http.markSensitive(ctx.origin+path);
-    findings.push(finding(ctx,{test:'file_'+path,title,category:'Sensitive files',severity:sev,description:'Arquivo público contém assinatura específica de configuração/código. Nenhum segredo é utilizado; conteúdo bruto não é armazenado.',reproduction:`GET ${ctx.origin+path}`,recommendation:'Remova artefatos de desenvolvimento e bloqueie arquivos sensíveis.',url:ctx.origin+path,signals:[{name:'assinatura inequívoca de configuração',weight:95,observed:true,strong:true}],responseKind:kind,reproduced:false,maxState:'LIKELY',extra:{hash:d.bodyHash,amostras:samples}}));
+    findings.push(finding(ctx,{test:'file_'+path,title,category:'Sensitive files',severity:sev,description:'Arquivo público contém assinatura específica de configuração/código. Nenhum segredo é utilizado; conteúdo bruto não é armazenado.',reproduction:`GET ${ctx.origin+path}`,recommendation:'Remova artefatos de desenvolvimento e bloqueie arquivos sensíveis.',url:ctx.origin+path,signals:[{name:'assinatura inequívoca de configuração',weight:95,observed:true,strong:true}],responseKind:kind,reproduced:false,maxState:'LIKELY',extra:{amostras:samples,privacy_proof:privacyProof(d,samples)}}));
   }
   return {findings,state:'partial',reason:'Lista pequena de arquivos conhecidos; sem extração de repositório, bancos ou arquivos de credenciais do SO.'};
 },{requestsAllowed:['GET']});
@@ -90,7 +106,7 @@ const websockets=module('websockets','WebSockets','info',async()=>({findings:[],
 function unavailable(id:string,title:string,reason:string,sev:Severity='high'):SecurityModule {
   return module(id,title,sev,async()=>({findings:[]}),{prerequisites:[reason],requestsAllowed:[],evidence:'nenhuma; pré-requisito ausente',validation:'não executado',confirmation:'exige validação específica futura',maxConfidence:0,skipReason:()=>reason});
 }
-export const passiveModules:SecurityModule[]=[headers,tls,cors,cookies,csrf,authentication,errors,debug,command,secrets,sourceMaps,listing,sensitiveFiles,backup,wordpress,graphql,websockets,
+export const passiveModules:SecurityModule[]=[headers,tls,cors,cookies,csrf,authentication,errors,debug,command,secrets,privateExposure,sourceMaps,listing,sensitiveFiles,backup,wordpress,graphql,websockets,
   unavailable('authorization','Authorization','Exige política de acesso e contas de teste explicitamente vinculadas ao alvo.'),
   unavailable('idor-bola','IDOR / BOLA','Exige dois objetos/contas de teste autorizados; não enumera IDs de terceiros.'),
   unavailable('ssrf','SSRF','Callback controlado não configurado; nenhum destino interno ou terceiro é requisitado.'),

@@ -15,3 +15,4 @@
 - Bind the injected HttpEngine fetch transport to globalThis before DNS or target calls; Workers requires the native fetch receiver rather than an engine instance.
 - Use semantic validators and module status accounting, not response codes or alert totals, for confidence and coverage; HTTP fixtures must exercise regression rules before changes ship.
 - Browser adapters are injected interfaces, and test-account descriptors contain references only; no provider or credential storage is assumed by HTTP discovery.
+- Keep privacy evidence value-free and sanitize both server reports and TXT exports; contextual classifiers inspect one bounded record per array and ephemeral HMAC identifiers prevent dictionary recovery of low-entropy values.

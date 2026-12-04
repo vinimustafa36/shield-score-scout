@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Sentinela — Scanner de vulnerabilidades web" },
       {
         property: "og:description",
-        content: "Varredura de segurança com filtro de falso positivo e evidências técnicas.",
+        content: "Varredura de sites autorizados com evidências técnicas e valores sensíveis integralmente omitidos.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -163,6 +163,11 @@ function Index() {
           >
             <Download className="h-4 w-4" /> Baixar relatório completo (.txt)
           </Button>
+          <div className="flex flex-wrap items-center gap-2 border-y py-4 text-sm text-safe">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>Valores sensíveis integralmente omitidos</span>
+            <span className="text-xs text-muted-foreground">{report.findings.filter(f=>f.evidence['privacy_proof']).length} achado(s) com prova sem valores privados</span>
+          </div>
           <Surface report={report} />
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-md border bg-card p-5 md:col-span-1">

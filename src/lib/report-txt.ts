@@ -1,5 +1,6 @@
 import type { Finding, ScanReport } from "./scanner-types";
 import { GROUP_ORDER, groupFindings } from "./finding-groups";
+import { sanitizeReport } from './sentinel/sensitive-data';
 
 const LINE = "=".repeat(78);
 const SUB = "-".repeat(78);
@@ -42,6 +43,7 @@ function block(f: Finding, i: number): string {
 }
 
 export function buildReportTxt(r: ScanReport): string {
+  r = sanitizeReport(r);
   const b = r.baseline;
   const c = r.coverage;
   const out: string[] = [
@@ -55,6 +57,9 @@ export function buildReportTxt(r: ScanReport): string {
     `Coverage score:  ${c?.coverageScore ?? 0}% (módulos, não todo o site)`,
     "",
     "Os dois scores são independentes: um security score alto NÃO significa que todo o site foi auditado.",
+    "PRIVACIDADE: valores sensíveis integralmente omitidos; sem prefixos, sufixos ou domínios de emails.",
+    "Provas incluem localização, categorias, condição de acesso e identificadores aleatórios; não contêm dados privados.",
+    "O responsável deve confirmar a política de acesso e reproduzir com dados de teste no próprio ambiente.",
     "",
     "Resumo por estado:",
     ...Object.entries(r.counts).map(([k, v]) => `  ${k.padEnd(16)} ${v}`),
@@ -148,7 +153,7 @@ export function buildReportTxt(r: ScanReport): string {
   out.push(...(r.discoveredEndpoints.length ? r.discoveredEndpoints.map((e) => `  ${e}`) : ["  nenhum"]));
   out.push("");
   if (r.secrets?.length) {
-    out.push(LINE, `SEGREDOS SUSPEITOS — MASCARADOS (${r.secrets.length})`, LINE);
+    out.push(LINE, `INDICADORES SENSÍVEIS — VALORES OMITIDOS (${r.secrets.length})`, LINE);
     for (const s of r.secrets) out.push(`  ${s.type}: ${s.masked}  em ${s.location}`);
     out.push("");
   }

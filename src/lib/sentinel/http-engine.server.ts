@@ -1,5 +1,6 @@
 import type { HttpDocument, HttpMethod, ScanConfig } from './types';
 import { assertPublicUrl, validatePublicDns } from './scope';
+import { detectSensitive } from './sensitive-data';
 
 const UA = 'SentinelaSecScanner/3.0 (+authorized security assessment)';
 export type RequestInitSafe = { method?: HttpMethod; headers?: Record<string, string>; body?: string; safePost?: boolean; cache?: boolean; allowExternalRedirect?: boolean; followRedirects?: boolean; anonymous?: boolean };
@@ -89,7 +90,7 @@ export class HttpEngine {
     const cached = init.cache !== false ? this.cache.get(key) : undefined; if (cached) { this.stats.cacheHits++; return cached; }
     const running = this.inflight.get(key); if (running) { this.stats.deduped++; return running; }
     if (!this.canAfford()) { this.stats.budgetExhausted = true; return emptyDoc(url, url, [], Date.now(), 'orçamento ou tempo de varredura esgotado'); }
-    const p = this.slot(() => this.run(url, method, init)).then(d => { if (init.cache !== false) this.cache.set(key, d); return d; }).finally(() => this.inflight.delete(key));
+    const p = this.slot(() => this.run(url, method, init)).then(d => { if (init.cache !== false && !this.sensitiveResources.has(new URL(d.finalUrl).origin+new URL(d.finalUrl).pathname)) this.cache.set(key, d); return d; }).finally(() => this.inflight.delete(key));
     this.inflight.set(key, p); return p;
   }
   async many(urls: string[], init?: RequestInitSafe): Promise<HttpDocument[]> { return Promise.all(urls.map(u => this.request(u, init))); }
@@ -135,6 +136,8 @@ export class HttpEngine {
     const limit = /json/.test(ct)&&!metadata ? Math.min(this.config.maxBodyBytes,16384):this.config.maxBodyBytes; const binary = /image|font|video|audio|zip|octet-stream|pdf/i.test(ct) && !/json|xml|text/i.test(ct);
     const { text, truncated } = head ? { text: '', truncated: false } : binary ? await readBounded(res, 2048, 'latin1') : await readBounded(res, limit);
     if (head) await res.body?.cancel();
+    // Stop same-resource pagination immediately, before later discovery/test phases.
+    if (!head && !metadata && /json/i.test(ct) && (await detectSensitive(text,finalUrl)).length) this.markSensitive(finalUrl);
     const title = text.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1]?.trim() ?? null;
     return { requestedUrl: url, finalUrl, status: res.status, redirectChain: chain, headers, contentType: ct, contentLength: headers['content-length'] ? Number(headers['content-length']) : null, receivedBytes: text.length, cookies, server: headers['server'] ?? null, technology: [], bodyHash: await sha256(text), bodyPreview: text.slice(0, 300), htmlTitle: title, isLoginPage: detectLoginPage(finalUrl, text, ct), elapsedMs: Date.now() - started, body: text, ok: true, truncated };
   }
