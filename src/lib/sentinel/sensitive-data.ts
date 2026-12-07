@@ -75,7 +75,7 @@ export function sanitizeReport<T>(value: T): T {
   if (typeof value === 'string') return redact(value) as T;
   if (Array.isArray(value)) return value.map(v => sanitizeReport(v)) as T;
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-    const raw = /^(?:body|bodyPreview|raw|raw_response|responseBody|stack_trace|set-cookie|cookie|authorization|x-api-key|x-auth-token)$/i.test(key);
+    const raw = /^(?:body|bodyPreview|bodyHash|hash|raw|raw_response|responseBody|stack_trace|set-cookie|cookie|authorization|x-api-key|x-auth-token)$/i.test(key);
     const schemaType = typeof item === 'string' && /^(?:string|number|boolean|object|array|null|undefined|integer|unknown)$/.test(item);
     return [redact(key), raw || (fieldType(key) && !schemaType) ? OMITTED : sanitizeReport(item)];
   })) as T;

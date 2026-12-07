@@ -8,7 +8,7 @@
 Scope limits: browser/test accounts remain disabled by design; authenticated tests, controlled SSRF callback, active upload/XXE and live advisory feeds are not part of this phase.
 
 ## Provas sem dados privados
-- [ ] Omitir integralmente valores sensíveis e proteger identificadores de evidência
-- [ ] Ampliar classificação contextual e provas de exposição sem nova coleta
-- [ ] Validar relatório na tela e TXT, regressões e fluxo de scan
+- [x] Omitir integralmente valores sensíveis e proteger identificadores de evidência
+- [x] Ampliar classificação contextual e provas de exposição sem nova coleta
+- [x] Validar relatório na tela e TXT, regressões e fluxo de scan
 - [x] Manter análise atual sem conectar outro serviço de IA, conforme escolha do usuário
