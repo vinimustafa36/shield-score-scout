@@ -6,6 +6,7 @@ import { ChevronDown, Download, Radar, ShieldAlert, ShieldCheck, Loader2 } from 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { EndpointInventory, ModuleInventory } from "@/components/scan-inventory";
+import { ExposurePanel } from '@/components/exposure-panel';
 import { ENGINE_IDS, type EngineId, type ScanOptions } from "@/lib/sentinel/types";
 import { scanTarget } from "@/lib/scanner.functions";
 import { downloadReportTxt } from "@/lib/report-txt";
@@ -168,6 +169,7 @@ function Index() {
             <span>Valores sensíveis integralmente omitidos</span>
             <span className="text-xs text-muted-foreground">{report.findings.filter(f=>f.evidence['privacy_proof']).length} achado(s) com prova sem valores privados</span>
           </div>
+          <ExposurePanel report={report} />
           <Surface report={report} />
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-md border bg-card p-5 md:col-span-1">
