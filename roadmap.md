@@ -19,3 +19,7 @@ Scope limits: browser/test accounts remain disabled by design; authenticated tes
 - [x] Verificar categorias, detalhes e apresentação em computador e celular
 
 Verificação: 12 testes aprovados; categorias e detalhes validados com respostas fictícias na tela, sem overflow. Scan real em example.com retornou erro de transporte "fetch failed", sem erro de página; não foi possível validar resultado real nesta execução.
+
+## Evidências acionáveis sem exposição
+- [ ] Identificar nomes de campos e localização para correção, sem prefixos, sufixos ou valores reais
+- [ ] Validar projeção na tela e no TXT com testes de privacidade

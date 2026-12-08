@@ -10,7 +10,7 @@ function report(findings: Finding[] = []): ScanReport {
     fingerprints:{notFound:null,spaFallback:false,loginFingerprint:null,edgeChallenge:null} };
 }
 function finding(override: Partial<Finding> = {}): Finding {
-  return {test:'privacy',title:'Dados identificados',category:'API',severity:'high',status:'LIKELY',confidence:70,description:'Requer validação',reproduction:'GET',recommendation:'Restrinja campos privados',url:'https://fixture.example/api/users',method:'GET',evidence:{privacy_proof:{categories:['email','credencial'],location:'https://fixture.example/api/users',method:'GET',authentication:'sem Cookie ou Authorization',evidence_ids:['a'.repeat(64)],values:'synthetic-secret-never-show'}},...override};
+  return {test:'privacy',title:'Dados identificados',category:'API',severity:'high',status:'LIKELY',confidence:70,description:'Requer validação',reproduction:'GET',recommendation:'Restrinja campos privados',url:'https://fixture.example/api/users',method:'GET',evidence:{privacy_proof:{categories:['email','credencial'],fields:['email','password'],location:'https://fixture.example/api/users',method:'GET',authentication:'sem Cookie ou Authorization',evidence_ids:['a'.repeat(64)],values:'synthetic-secret-never-show'}},...override};
 }
 describe('Owner-facing exposure projection', () => {
   it('groups personal data and credentials without projecting private values', () => {
@@ -18,6 +18,7 @@ describe('Owner-facing exposure projection', () => {
     expect(items.map(item=>item.group)).toEqual(['users','credentials']);
     expect(items[0]?.confidence).toBe(70);
     expect(items[0]?.authentication).toBe('sem Cookie ou Authorization');
+    expect(items[0]?.fields).toEqual(['email', 'password']);
     expect(JSON.stringify(items)).not.toContain('synthetic-secret-never-show');
   });
   it('does not invent exposures for empty results or rejected/protected findings', () => {

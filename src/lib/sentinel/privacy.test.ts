@@ -11,6 +11,8 @@ describe('Value-free privacy evidence', () => {
   it('omits the entire email including its domain, CPF suffix and secret prefix', async () => {
     const samples = await detectSensitive('{"email":"joana@empresa.com","cpf":"123.456.789-42","access_token":"synthetic-private-token-123"}', ORIGIN+'/api');
     expect(samples.every(sample => sample.masked === '[omitido]')).toBe(true);
+    expect(samples.find(sample => sample.type === 'email')?.fields).toEqual(['email']);
+    expect(samples.find(sample => sample.type === 'token')?.fields).toEqual(['access_token']);
     const encoded = JSON.stringify(samples);
     for (const fragment of ['joana', 'empresa.com', '789-42', 'synthetic-private-token']) expect(encoded).not.toContain(fragment);
   });
@@ -69,7 +71,9 @@ describe('Value-free privacy evidence', () => {
     const proof=finding?.evidence['privacy_proof'] as Record<string,unknown> | undefined;
     expect(proof?.['authentication']).toBe('sem Cookie ou Authorization');
     expect(proof?.['categories']).toEqual(expect.arrayContaining(['email','CPF','credencial']));
+    expect(proof?.['fields']).toEqual(expect.arrayContaining(['email','cpf','password']));
     for(const output of [JSON.stringify(report),buildReportTxt(report)])for(const secret of ['joana@empresa.com','empresa.com','12345678942','"abc"'])expect(output).not.toContain(secret);
+    expect(buildReportTxt(report)).toContain('campos para verificar: email');
     expect(calls.filter(c=>c.path==='/api/users'&&c.method==='GET')).toHaveLength(1);
   },60000);
 });

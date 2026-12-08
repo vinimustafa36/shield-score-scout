@@ -92,6 +92,7 @@ export type SecretHit = {
   masked: string;
   location: string;
   context: string;
+  fields?: string[];
 };
 
 export type PageInfo = {

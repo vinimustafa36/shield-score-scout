@@ -10,6 +10,7 @@ export function privacyProof(document: HttpDocument, samples: SensitiveSample[])
     status: document.status,
     content_type: document.contentType,
     categories: [...new Set(samples.map(sample => sample.type))],
+    fields: [...new Set(samples.flatMap(sample => sample.fields ?? []))],
     evidence_ids: samples.map(sample => sample.fingerprint),
     values: '[omitido]',
     collection: 'somente primeira resposta limitada; sem paginação, enumeração ou uso de segredos',

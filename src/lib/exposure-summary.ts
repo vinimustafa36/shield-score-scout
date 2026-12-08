@@ -11,7 +11,7 @@ export type ExposureGroupId = typeof EXPOSURE_GROUPS[number]['id'];
 export type ExposureItem = {
   id: string; group: ExposureGroupId; kind: 'indicator' | 'reference';
   title: string; location: string; status: FindingStatus | null; confidence: number | null;
-  categories: string[]; method: string; authentication: string; evidenceIds: string[];
+  categories: string[]; fields: string[]; method: string; authentication: string; evidenceIds: string[];
   recommendation: string; validation: string;
 };
 const PERSONAL = new Set(['email', 'CPF', 'telefone', 'endereço', 'dados financeiros', 'dados médicos', 'dados de usuários']);
@@ -31,6 +31,7 @@ export function summarizeExposure(report: ScanReport): ExposureItem[] {
     const previous = items.get(key);
     if (!previous) { items.set(key, item); return; }
     previous.categories = [...new Set([...previous.categories, ...item.categories])];
+    previous.fields = [...new Set([...previous.fields, ...item.fields])];
     previous.evidenceIds = [...new Set([...previous.evidenceIds, ...item.evidenceIds])];
     if ((item.confidence ?? 0) > (previous.confidence ?? 0)) {
       previous.confidence = item.confidence; previous.status = item.status;
@@ -43,9 +44,10 @@ export function summarizeExposure(report: ScanReport): ExposureItem[] {
     const sample = record(finding.evidence['amostra']);
     const samples = Array.isArray(finding.evidence['amostras']) ? finding.evidence['amostras'].map(record) : [];
     const categories = [...new Set([...strings(proof?.['categories']), ...(typeof sample?.['type'] === 'string' ? [sample['type']] : []), ...samples.flatMap(s => typeof s?.['type'] === 'string' ? [s['type']] : [])])];
+    const fields = [...new Set([...strings(proof?.['fields']), ...strings(sample?.['fields']), ...samples.flatMap(s => strings(s?.['fields']))])];
     const location = safeLocation(proof?.['location'] ?? finding.url ?? sample?.['location'], report.target);
     const base = {
-      location, status: finding.status, confidence: finding.confidence,
+      location, fields, status: finding.status, confidence: finding.confidence,
       method: typeof proof?.['method'] === 'string' ? redact(proof['method']) : finding.method ?? 'Não registrado',
       authentication: typeof proof?.['authentication'] === 'string' ? redact(proof['authentication']) : 'Não determinada',
       evidenceIds: strings(proof?.['evidence_ids']).filter(id => /^[a-f0-9]{64}$/.test(id)),
@@ -66,14 +68,14 @@ export function summarizeExposure(report: ScanReport): ExposureItem[] {
     if (!group) continue;
     const location = redact(sample.location);
     add({ id: 'sample '+group+' '+location, group, kind: 'indicator', title: group === 'users' ? 'Indicadores de dados pessoais' : 'Possíveis credenciais expostas', location,
-      status: 'SUSPICIOUS', confidence: null, categories: [sample.type], method: 'Não registrado', authentication: 'Não determinada', evidenceIds: [],
+      status: 'SUSPICIOUS', confidence: null, categories: [sample.type], fields: (sample.fields ?? []).map(redact), method: 'Não registrado', authentication: 'Não determinada', evidenceIds: [],
       recommendation: 'Valide no próprio ambiente com dados de teste; restrinja campos privados e remova segredos do conteúdo público.',
       validation: 'Padrão classificado; valores omitidos. Pode ser exemplo ou dado publicável. Nenhum uso ou validação de credenciais foi realizado.' });
   }
   for (const endpoint of report.endpoints) {
     if (endpoint.external) {
       add({ id: 'external '+endpoint.url, group: 'integrations', kind: 'reference', title: 'Referência a app ou serviço externo', location: redact(endpoint.url), status: null, confidence: null,
-        categories: [redact(endpoint.kind)], method: endpoint.method, authentication: 'Não testada', evidenceIds: [],
+        categories: [redact(endpoint.kind)], fields: endpoint.fields.map(redact), method: endpoint.method, authentication: 'Não testada', evidenceIds: [],
         recommendation: 'Revise as integrações e permissões no próprio serviço; não publique chaves privadas.', validation: 'URL encontrada no conteúdo público; o destino externo não foi requisitado pelo scanner.' });
     }
   }

@@ -154,7 +154,7 @@ export function buildReportTxt(r: ScanReport): string {
   out.push("");
   if (r.secrets?.length) {
     out.push(LINE, `INDICADORES SENSÍVEIS — VALORES OMITIDOS (${r.secrets.length})`, LINE);
-    for (const s of r.secrets) out.push(`  ${s.type}: ${s.masked}  em ${s.location}`);
+    for (const s of r.secrets) out.push(`  ${s.type}: ${s.masked}  em ${s.location}`, `      campos para verificar: ${s.fields?.join(', ') || 'não identificados; revise o esquema da resposta'}`);
     out.push("");
   }
   for(const [title,list] of [["MÓDULOS DE SEGURANÇA",r.modules],["ENGINES",r.engines]] as const) {

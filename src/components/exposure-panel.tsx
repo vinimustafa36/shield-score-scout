@@ -14,7 +14,7 @@ export function ExposurePanel({ report }: { report: ScanReport }) {
   return <section aria-labelledby="exposure-title" className="space-y-5 border-y py-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><p className="mb-2 font-mono text-xs text-primary">EVIDÊNCIAS PARA O RESPONSÁVEL</p><h2 id="exposure-title" className="text-xl font-bold">Informações identificadas na análise</h2></div>
-      <span className="inline-flex items-center gap-2 text-xs text-safe"><LockKeyhole className="h-4 w-4" />Valores privados omitidos</span>
+      <span className="inline-flex items-center gap-2 text-xs text-safe"><LockKeyhole className="h-4 w-4" />Campos identificados; valores privados omitidos</span>
     </div>
     <div role="group" aria-label="Categorias de informações" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
       {EXPOSURE_GROUPS.map(g => { const Icon = ICONS[g.id]; const count = items.filter(item => item.group === g.id).length;
@@ -40,7 +40,8 @@ function ExposureDetail({ item }: { item: ExposureItem }) {
     </Button>
     {open && <div className="space-y-4 border-l-2 border-primary/40 pl-4 pt-3 text-sm">
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Field title="Tipos identificados" value={item.categories.join(', ')} /><Field title="Valores" value="[omitido]" />
+        <Field title="Tipos identificados" value={item.categories.join(', ')} /><Field title="Valores reais" value="Não exibidos; confira somente no sistema de origem" />
+        <Field title="Campos para verificar" value={item.fields.length ? item.fields.join(', ') : 'Nome do campo não identificado; revise o esquema deste endpoint'} />
         <Field title="Método observado" value={item.method} /><Field title="Condição de acesso" value={item.authentication} />
         <Field title="Confiança" value={item.confidence === null ? 'Não atribuída' : `${item.confidence}%`} />
         <Field title="Identificadores de evidência" value={item.evidenceIds.length ? item.evidenceIds.join('\n') : 'Não registrados'} />

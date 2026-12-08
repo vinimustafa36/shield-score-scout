@@ -48,10 +48,10 @@ export function redact(text: string): string {
   return out;
 }
 export async function detectSensitive(text: string, location: string): Promise<SensitiveSample[]> {
-  const values = new Map<string, string>();
+  const values = new Map<string, { value: string; fields: Set<string> }>();
   for (const { type, re } of patterns) {
     const match = new RegExp(re.source, re.flags).exec(text);
-    if (match) values.set(type, match[1] ?? match[0]);
+    if (match) values.set(type, { value: match[1] ?? match[0], fields: new Set() });
   }
   // Inspect at most one record per array, bounded depth/fields; never paginate or retain records.
   const visit = (value: unknown, depth = 0): void => {
@@ -59,14 +59,18 @@ export async function detectSensitive(text: string, location: string): Promise<S
     if (Array.isArray(value)) { visit(value[0], depth + 1); return; }
     for (const [key, item] of Object.entries(value).slice(0, 40)) {
       const type = fieldType(key);
-      if (type && item !== null && item !== '' && !values.has(type)) values.set(type, JSON.stringify(item).slice(0, 256));
+      if (type && item !== null && item !== '') {
+        const existing = values.get(type);
+        if (existing) existing.fields.add(key);
+        else values.set(type, { value: JSON.stringify(item).slice(0, 256), fields: new Set([key]) });
+      }
       if (!type) visit(item, depth + 1);
     }
   };
   try { visit(JSON.parse(text)); } catch { /* Pattern inspection still works on partial responses. */ }
   const out: SensitiveSample[] = [];
-  for (const [type, value] of [...values].slice(0, 5)) out.push({
-    type, masked: OMITTED, location: redact(location), fingerprint: await fingerprint(value),
+  for (const [type, entry] of [...values].slice(0, 5)) out.push({
+    type, masked: OMITTED, location: redact(location), fingerprint: await fingerprint(entry.value), fields: [...entry.fields],
     context: `Indicador de ${type}; valor integralmente omitido. Classificação não comprova que o dado seja privado ou real.`,
   });
   return out;
