@@ -14,6 +14,8 @@ Scope limits: browser/test accounts remain disabled by design; authenticated tes
 - [x] Manter análise atual sem conectar outro serviço de IA, conforme escolha do usuário
 
 ## Painel para o responsável pelo site
-- [ ] Agrupar evidências existentes de usuários, credenciais, banco e integrações sem valores privados
-- [ ] Mostrar localização, confiança e limites; referências não significam acesso comprovado
-- [ ] Verificar categorias, detalhes e apresentação em computador e celular
+- [x] Agrupar evidências existentes de usuários, credenciais, banco e integrações sem valores privados
+- [x] Mostrar localização, confiança e limites; referências não significam acesso comprovado
+- [x] Verificar categorias, detalhes e apresentação em computador e celular
+
+Verificação: 12 testes aprovados; categorias e detalhes validados com respostas fictícias na tela, sem overflow. Scan real em example.com retornou erro de transporte "fetch failed", sem erro de página; não foi possível validar resultado real nesta execução.
