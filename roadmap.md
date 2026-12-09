@@ -21,5 +21,7 @@ Scope limits: browser/test accounts remain disabled by design; authenticated tes
 Verificação: 12 testes aprovados; categorias e detalhes validados com respostas fictícias na tela, sem overflow. Scan real em example.com retornou erro de transporte "fetch failed", sem erro de página; não foi possível validar resultado real nesta execução.
 
 ## Evidências acionáveis sem exposição
-- [ ] Identificar nomes de campos e localização para correção, sem prefixos, sufixos ou valores reais
-- [ ] Validar projeção na tela e no TXT com testes de privacidade
+- [x] Identificar nomes de campos e localização para correção, sem prefixos, sufixos ou valores reais
+- [x] Validar projeção na tela e no TXT com testes de privacidade
+
+Verificação: 43 testes aprovados; campos fictícios `email` e `access_token` exibidos na tela sem valores reais. O scan real de example.com continua indisponível neste ambiente por "fetch failed"; a apresentação foi validada com resposta controlada.
